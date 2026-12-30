@@ -1,0 +1,163 @@
+module TerrainTarget
+
+export
+    emit,
+    emit_terrain
+
+// WebGL2 device operations. Shader trees, map projection, texture order,
+// contour enablement and blending are supplied by Wavelet modules.
+fn cat(a: Text, b: Text) -> Text
+{
+    text_concat(a, b)
+}
+
+fn join(a: Text, b: Text, c: Text) -> Text
+{
+    cat(a, cat(b, c))
+}
+
+fn line(code: Text, stmt: Text) -> Text
+{
+    join(code, stmt, ";\n")
+}
+
+fn gl(code: Text, name: Text, args: Text) -> Text
+{
+    line(code, join("gl.", name, join("(", args, ")")))
+}
+
+fn stage(code: Text, name: Text, kind: Text) -> Text
+{
+    let a = line(code, join("{const shader=gl.createShader(gl.", kind, "_SHADER)"));
+    let b = gl(a, "shaderSource", join("shader,M['TerrainShader.", name, "']()"));
+    let c = gl(b, "compileShader", "shader");
+    let d = line(
+        c,
+        "if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS)){const msg=gl.getShaderInfoLog(shader);gl.deleteShader(shader);throw Error(msg)}"
+    );
+    cat(gl(gl(d, "attachShader", "program,shader"), "deleteShader", "shader"), "}\n")
+}
+
+fn start() -> Text
+{
+    let a = "export function createTerrain(canvas,redraw=()=>{}){\n";
+    let b = line(a, "const gl=canvas.getContext('webgl2',{alpha:false,antialias:false})");
+    let c = line(b, "if(!gl)return createSoftwareTerrain(canvas)");
+    let d = line(c, "let program,bindings,textures=[],sources=[],lost=false,closed=false");
+    let e = line(d, "const tex=gl.TEXTURE_2D,slots=M['TerrainUniforms.samplers']()");
+    let g = line(e, "const loc=k=>gl.getUniformLocation(program,k)");
+    let h = line(g, "function setup(){program=gl.createProgram()");
+    let i = stage(stage(h, "vertex", "VERTEX"), "fragment", "FRAGMENT");
+    let j = gl(i, "linkProgram", "program");
+    let k = line(
+        j,
+        "if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program))"
+    );
+    let l = gl(k, "useProgram", "program");
+    line(l, "bindings=['size','r','lon','c','s','activeMap','contour'].map(loc)")
+}
+
+fn param(code: Text, name: Text, value: Text) -> Text
+{
+    gl(code, "texParameteri", join("tex,gl.TEXTURE_", name, cat(",", value)))
+}
+
+fn textures(code: Text) -> Text
+{
+    let a = line(code, "sources=[];textures=[]");
+    let b = line(a, "slots.forEach((name,i)=>{const t=gl.createTexture();textures.push(t)");
+    let c = gl(b, "uniform1i", "loc(name),i");
+    let d = gl(gl(c, "activeTexture", "gl.TEXTURE0+i"), "bindTexture", "tex,t");
+    let e = param(d, "WRAP_S", "i===0?gl.REPEAT:gl.CLAMP_TO_EDGE");
+    let g = param(param(e, "WRAP_T", "gl.CLAMP_TO_EDGE"), "MIN_FILTER", "gl.LINEAR");
+    let h = gl(g, "texImage2D", "tex,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,null");
+    let i = cat(h, "})}\nfunction upload(tile,i){\n");
+    let j = line(i, "const image=tile?.image??tile");
+    let k = line(j, "if(!image||sources[i]===image)return");
+    let l = gl(gl(k, "activeTexture", "gl.TEXTURE0+i"), "bindTexture", "tex,textures[i]");
+    let m = gl(l, "texImage2D", "tex,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image");
+    let n = param(gl(m, "generateMipmap", "tex"), "MIN_FILTER", "gl.LINEAR_MIPMAP_LINEAR");
+    cat(line(n, "sources[i]=image"), "}\n")
+}
+
+fn draw(code: Text) -> Text
+{
+    let a = line(
+        code,
+        "function draw(frame,tiles,weights,contours){if(closed||lost||gl.isContextLost())return false"
+    );
+    let b = line(a, "const {width:w,height:h}=canvas;if(!w||!h)return false");
+    let c = line(
+        b,
+        "const [,r,lon,c,s,hills,detail]=M['TerrainUniforms.uniforms'](frame,BigInt(w),contours,!!tiles[4],!!tiles[5])"
+    );
+    let d = gl(c, "useProgram", "program");
+    let e = line(d, "slots.forEach((_,i)=>upload(tiles[i],i))");
+    let g = gl(gl(e, "viewport", "0,0,w,h"), "uniform2f", "bindings[0],w,h");
+    let h = line(g, "[r,lon,c,s].forEach((x,i)=>gl.uniform1f(bindings[i+1],x))");
+    let i = gl(gl(h, "uniform4fv", "bindings[5],weights"), "uniform2f", "bindings[6],hills,detail");
+    cat(gl(i, "drawArrays", "gl.TRIANGLES,0,3"), "return true}\n")
+}
+
+fn lifecycle(code: Text) -> Text
+{
+    let a = line(code, "const events=new AbortController(),options={signal:events.signal}");
+    let b = line(a, "function dispose(){if(closed)return;closed=true;events.abort()");
+    let c = line(b, "textures.forEach(t=>gl.deleteTexture(t));textures=[];sources=[]");
+    let d = cat(gl(c, "deleteProgram", "program"), "}\n");
+    let e = line(d, "function init(){try{setup()}catch(error){dispose();throw error}}");
+    let g = line(
+        e,
+        "canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();lost=true},options)"
+    );
+    let h = line(
+        g,
+        "canvas.addEventListener('webglcontextrestored',()=>{init();lost=false;redraw()},options)"
+    );
+    cat(line(h, "init()"), "return {draw,dispose}}\n")
+}
+// CPU execution receives decoded DOM pixels and returns an RGBA buffer.
+// Keep image extraction and canvas writes at the browser boundary.
+fn software() -> Text
+{
+    let a = line("", "export function createSoftwareTerrain(canvas){let closed=false");
+    let b = line(a, "const cache=new WeakMap(),ctx=canvas.getContext('2d')");
+    let c = line(b, "function decode(tile){const image=tile?.image??tile");
+    let d = line(c, "if(!image)return M['TerrainCPU.absent']()");
+    let e = line(d, "if(cache.has(image))return cache.get(image)");
+    let g = line(
+        e,
+        "const c=document.createElement('canvas');c.width=image.width;c.height=image.height"
+    );
+    let h = line(g, "const context=c.getContext('2d');context.drawImage(image,0,0)");
+    let i = line(h, "const pixels=context.getImageData(0,0,c.width,c.height).data");
+    let j = line(
+        i,
+        "const value=M['TerrainCPU.texture'](BigInt(c.width),BigInt(c.height),new Uint8Array(pixels.buffer,pixels.byteOffset,pixels.length))"
+    );
+    let k = line(j, "cache.set(image,value);return value}");
+    let l = line(
+        k,
+        "function draw(frame,tiles,weights,contours){const {width:w,height:h}=canvas;if(closed||!w||!h)return false"
+    );
+    let m = line(l, "const images=M['TerrainUniforms.samplers']().map((_,i)=>decode(tiles[i]))");
+    let n = line(
+        m,
+        "const out=M['TerrainCPU.raster'](frame,BigInt(w),BigInt(h),images,...weights,contours)"
+    );
+    let o = line(
+        n,
+        "ctx.putImageData(new ImageData(new Uint8ClampedArray(out.buffer),w,h),0,0);return true}"
+    );
+    cat(o, "return {draw,dispose(){closed=true}}}\n")
+}
+
+fn emit() -> Text
+{
+    cat(software(), lifecycle(draw(textures(start()))))
+}
+
+fn emit_terrain() -> Text
+{
+    emit()
+}

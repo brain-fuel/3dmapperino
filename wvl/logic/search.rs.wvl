@@ -1,0 +1,114 @@
+module AtlasSearch
+import atlas (siteId, site, Site, Road, roadName)
+export Terms, PlaceTerms, PlacesIndex, Hits, folded, preparePlace, search, roadMatch, siteOrdinal
+
+// Build once when the gazetteer changes. The result of a query is a vector
+// of IDs in original source order within exact, prefix, then substring hits.
+type Terms = Vec<Text>
+struct PlaceTerms { id: Text, keys: Terms }
+type PlacesIndex = Vec<PlaceTerms>
+type Hits = Vec<Text>
+
+fn siteOrdinal(id: Text) -> Int {
+    if id == siteId(0) { 0 } else { if id == siteId(1) { 1 } else { if id == siteId(2) { 2 } else { -1 } } }
+}
+fn lower(c: Int) -> Int {
+    if c >= 65 && c <= 90 { c+32 }
+    else { if c == 8490 { 107 } else { if c == 304 { 105 } else { c } } }
+}
+fn letters(s: Text, i: Int, count: Int, compact: Bool, acc: Text) -> Text {
+    if i == count { acc } else { nextChar(s,i,count,compact,acc) }
+}
+fn nextChar(s: Text, i: Int, count: Int, compact: Bool, acc: Text) -> Text {
+    let c = lower(char_code(text_at(s,i)));
+    let keep = !compact || (c >= 97 && c <= 122) || (c >= 48 && c <= 57);
+    let next = if keep { text_concat(acc,char_text(char_of(c))) } else { acc };
+    letters(s,i+1,count,compact,next)
+}
+fn folded(s: Text) -> Text { letters(s,0,text_len(s),true,"") }
+fn space(c: Int) -> Bool {
+    (c >= 9 && c <= 13) || c == 32 || c == 160 || c == 5760 ||
+    (c >= 8192 && c <= 8202) || c == 8232 || c == 8233 || c == 8239 ||
+    c == 8287 || c == 12288 || c == 65279
+}
+fn start(s: Text, i: Int, n: Int) -> Int {
+    if i == n || !space(char_code(text_at(s,i))) { i } else { start(s,i+1,n) }
+}
+fn stop(s: Text, i: Int, n: Int) -> Int {
+    if n == i || !space(char_code(text_at(s,n-1))) { n } else { stop(s,i,n-1) }
+}
+fn prepareAliases(aliases: Terms, i: Int, acc: Terms) -> Terms {
+    if i == Terms_len(aliases) { acc } else {
+        prepareAliases(aliases,i+1,Terms_push(acc,folded(Terms_get(aliases,i))))
+    }
+}
+fn preparePlace(id: Text, name: Text, aliases: Terms) -> PlaceTerms {
+    let initialKeys = Terms_push(Terms_push(Terms_empty(),folded(name)),folded(id));
+    let keys = prepareAliases(aliases,0,initialKeys);
+    let number = siteOrdinal(id);
+    PlaceTerms(id,if number < 0 { keys } else { Terms_push(keys,folded(Site_title(site(number)))) })
+}
+fn contains(key: Text, term: Text, i: Int, length: Int, n: Int) -> Bool {
+    if i+length > n { false }
+    else { if text_slice(key,i,i+length) == term { true } else { contains(key,term,i+1,length,n) } }
+}
+fn rank(key: Text, query: Text, length: Int) -> Int {
+    let n = text_len(key);
+    if key == query { 0 }
+    else { if n <= length { 3 }
+    else { if text_slice(key,0,length) == query { 1 }
+    else { if contains(key,query,1,length,n) { 2 } else { 3 } } } }
+}
+fn best(terms: Terms, i: Int, query: Text, length: Int, score: Int) -> Int {
+    if i == Terms_len(terms) || score == 0 { score } else { nextKey(terms,i,query,length,score) }
+}
+fn nextKey(terms: Terms, i: Int, query: Text, length: Int, score: Int) -> Int {
+    let value = rank(Terms_get(terms,i),query,length);
+    best(terms,i+1,query,length,if value < score { value } else { score })
+}
+fn add(hits: Hits, key: Text) -> Hits {
+    if Hits_len(hits) == 10 { hits } else { Hits_push(hits,key) }
+}
+fn append(hits: Hits, rest: Hits, i: Int) -> Hits {
+    if i == Hits_len(rest) || Hits_len(hits) == 10 { hits }
+    else { append(Hits_push(hits,Hits_get(rest,i)),rest,i+1) }
+}
+fn collect(index: PlacesIndex, i: Int, query: Text, length: Int, exact: Hits, prefix: Hits, partial: Hits) -> Hits {
+    if i == PlacesIndex_len(index) || Hits_len(exact) == 10 {
+        append(append(exact,prefix,0),partial,0)
+    } else { nextPlace(index,i,query,length,exact,prefix,partial) }
+}
+fn nextPlace(index: PlacesIndex, i: Int, query: Text, length: Int, exact: Hits, prefix: Hits, partial: Hits) -> Hits {
+    let place = PlacesIndex_get(index,i);
+    let key = PlaceTerms_id(place);
+    let score = best(PlaceTerms_keys(place),0,query,length,3);
+    let a = if score == 0 { add(exact,key) } else { exact };
+    let b = if score == 1 { add(prefix,key) } else { prefix };
+    let c = if score == 2 { add(partial,key) } else { partial };
+    collect(index,i+1,query,length,a,b,c)
+}
+fn defaults(index: PlacesIndex, ordinal: Int, i: Int, hits: Hits) -> Hits {
+    if ordinal == 3 { hits }
+    else { if i == PlacesIndex_len(index) { defaults(index,ordinal+1,0,hits) }
+    else { if PlaceTerms_id(PlacesIndex_get(index,i)) == siteId(ordinal) {
+        defaults(index,ordinal+1,0,Hits_push(hits,siteId(ordinal)))
+    } else { defaults(index,ordinal,i+1,hits) } } }
+}
+fn search(index: PlacesIndex, text: Text) -> Hits {
+    let query = folded(text);
+    if query == "" { defaults(index,0,0,Hits_empty()) }
+    else { collect(index,0,query,text_len(query),Hits_empty(),Hits_empty(),Hits_empty()) }
+}
+
+// The road search preserves internal punctuation and spaces.
+fn roadMatch(kind: Road, text: Text) -> Bool {
+    let via = cases(kind,ViaMaris(),true,_,false);
+    let first = start(text,0,text_len(text));
+    let query = letters(text,first,stop(text,first,text_len(text)),false,"");
+    let name = roadName(kind);
+    let n = text_len(name);
+    if query == "" { via } else {
+        contains(letters(name,0,n,false,""),query,0,text_len(query),n) ||
+        (via && contains("way of the sea",query,0,text_len(query),14))
+    }
+}

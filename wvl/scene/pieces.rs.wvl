@@ -1,0 +1,91 @@
+module SitePieces
+import architecture (Plan, Solid, design)
+import Browser (Float64, f, pi, floorInt, add, sub, mul, div, cos, sin)
+export Part, Parts, pieces, expand, shape
+
+// Positions in a Plan use hundredths of a cubit and a bottom anchor.
+// Instances use cubits and center anchors, including odd-height pieces.
+struct Part { kind: Text, color: Text, x: Float64, y: Float64, z: Float64, width: Float64, height: Float64, depth: Float64 }
+type Parts = Vec<Part>
+struct Offset { x: Float64, y: Int, z: Float64, sign: Int }
+
+fn shape(k: Solid) -> Text {
+    cases(k, Block(), "block", Cylinder(), "round", Basin(), "bowl", Finial(), "cap")
+}
+
+fn ink5(i: Int, a: Text, b: Text, c: Text, d: Text, e: Text) -> Text {
+    if i == 0 { a } else { if i == 1 { b } else { if i == 2 { c } else { if i == 3 { d } else { e } } } }
+}
+
+fn palette(ink: Text, i: Int) -> Text {
+    if ink == "paving" {
+        ink5(i%5, "#d9be97", "#efd7b1", "#e4c89f", "#efd4ae", "#e8ceac")
+    } else { if ink == "curtain" {
+        ink5(i%5, "#424467", "#9d4136", "#733f64", "#c89658", "#45517d")
+    } else { if ink == "ashlar" {
+        ink5(i%5, "#edc386", "#b88c5a", "#cc9d6b", "#dec198", "#e5b880")
+    } else { if ink == "hide" {
+        if i%3 == 0 { "#7a4e31" } else { if i%3 == 1 { "#976644" } else { "#906044" } }
+    } else { ink } } } }
+}
+
+// Preserve the original color phase on mirrored walls: the palette uses
+// the local z displacement before reflection, the vertex uses it after.
+fn color(ink: Text, x: Float64, y: Int, z: Float64) -> Text {
+    if ink == "curtain" {
+        palette(ink, floorInt(div(add(z, f(10000)), f(100))))
+    } else { if ink == "paving" || ink == "ashlar" || ink == "hide" {
+        phase(ink,x,y,z)
+    } else { ink } }
+}
+
+fn phase(ink: Text, x: Float64, y: Int, z: Float64) -> Text {
+    let a = mul(x, div(f(3891), f(1000)));
+    let b = mul(f(y), div(f(2134), f(1000)));
+    let c = mul(z, div(f(5137), f(1000)));
+    let i = floorInt(add(add(a,b),c));
+    palette(ink, if i < 0 { -i } else { i })
+}
+
+fn cubits(n: Int) -> Float64 { div(f(n), f(100)) }
+fn instance(out: Parts, origin: Offset, kind: Solid, ink: Text, px: Int, py: Int, pz: Int, w: Int, h: Int, d: Int) -> Parts {
+    let x = add(Offset_x(origin), f(px));
+    let y = Offset_y(origin) + py;
+    let z = add(Offset_z(origin), f(Offset_sign(origin)*pz));
+    let shade = color(ink, x, y, add(Offset_z(origin), f(pz)));
+    let middle = div(add(f(y), div(f(h), f(2))), f(100));
+    Parts_push(out, Part(shape(kind), shade, div(x,f(100)), middle, div(z,f(100)), cubits(w), cubits(h), cubits(d)))
+}
+
+fn advance(origin: Offset, dx: Int, dy: Int, dz: Int, i: Int) -> Offset {
+    let sign = Offset_sign(origin);
+    Offset(add(Offset_x(origin), f(i*dx)), Offset_y(origin)+i*dy, add(Offset_z(origin), f(sign*i*dz)), sign)
+}
+fn row(out: Parts, origin: Offset, n: Int, dx: Int, dy: Int, dz: Int, detail: Plan, i: Int) -> Parts {
+    if i >= n { out } else {
+        row(paint(out,advance(origin,dx,dy,dz,i),detail),origin,n,dx,dy,dz,detail,i+1)
+    }
+}
+
+fn spoke(origin: Offset, n: Int, cx: Int, cz: Int, radius: Int, i: Int) -> Offset {
+    let angle = div(mul(mul(f(2),pi()),f(i)), f(n));
+    let x = add(add(Offset_x(origin),f(cx)), mul(cos(angle),f(radius)));
+    let z = add(Offset_z(origin),mul(f(Offset_sign(origin)),add(f(cz),mul(sin(angle),f(radius)))));
+    Offset(x,Offset_y(origin),z,Offset_sign(origin))
+}
+fn radial(out: Parts, origin: Offset, n: Int, cx: Int, cz: Int, radius: Int, detail: Plan, i: Int) -> Parts {
+    if i >= n { out } else {
+        radial(paint(out,spoke(origin,n,cx,cz,radius,i),detail),origin,n,cx,cz,radius,detail,i+1)
+    }
+}
+
+fn paint(out: Parts, o: Offset, plan: Plan) -> Parts {
+    cases(plan,
+        Piece(k,ink,px,py,pz,w,h,d), instance(out,o,k,ink,px,py,pz,w,h,d),
+        Together(a,b), paint(paint(out,o,a),o,b),
+        Row(n,dx,dy,dz,strip), row(out,o,n,dx,dy,dz,strip,0),
+        Mirror(detail), paint(paint(out,o,detail),with_Offset_sign(o,-Offset_sign(o)),detail),
+        Radial(count,cx,cz,r,ring), radial(out,o,count,cx,cz,r,ring,0))
+}
+fn expand(plan: Plan) -> Parts { paint(Parts_empty(), Offset(f(0),0,f(0),1), plan) }
+fn pieces(site: Int) -> Parts requires { site >= 0 && site < 3 } { expand(design(site)) }

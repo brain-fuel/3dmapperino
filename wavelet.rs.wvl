@@ -1,0 +1,94 @@
+module ProjectFile
+
+import Project (
+    Sources,
+    Targets,
+    Project,
+    source,
+    page,
+    browserTest,
+    test,
+    build,
+    manifest
+)
+
+export
+    main
+
+// A blank output path asks Wavelet to create an external build directory.
+fn logic() -> Sources
+{
+    Sources_push(source("wvl/atlas.rs.wvl"), "wvl/logic/*.rs.wvl")
+}
+
+fn atlas() -> Sources
+{
+    let geo = Sources_push(logic(), "lib/atlas/geo.rs.wvl");
+    let paths = Sources_push(geo, "lib/atlas/paths.rs.wvl");
+    let grid = Sources_push(paths, "lib/atlas/raster.rs.wvl");
+    let bytes = Sources_push(grid, "@std/encoding/byte_view.rs.wvl");
+    let json = Sources_push(bytes, "@std/encoding/json_stream.rs.wvl");
+    let plans = Sources_push(json, "wvl/architecture.rs.wvl");
+    let state = Sources_push(plans, "wvl/logic/view/*.rs.wvl");
+    let scene = Sources_push(state, "wvl/scene/*.rs.wvl");
+    let land = Sources_push(scene, "wvl/terrain/*.rs.wvl");
+    let data = Sources_push(land, "wvl/data/*.rs.wvl");
+    Sources_push(data, "wvl/app/*.rs.wvl")
+}
+
+fn fieldAtlas() -> Sources
+{
+    let locations = Sources_push(source("wvl/atlas.rs.wvl"), "wvl/client/*.rs.wvl");
+    Sources_push(Sources_push(locations, "lib/atlas/geo.rs.wvl"), "lib/atlas/raster.rs.wvl")
+}
+
+fn library(t: Targets) -> Targets
+{
+    let geo = Sources_push(source("lib/atlas/topology.rs.wvl"), "tests/library/topology.rs.wvl");
+    let topology = test("topology", "TopologyChecks.main", geo, "42");
+    let plane = Sources_push(source("lib/atlas/planes.rs.wvl"), "tests/library/planes*.rs.wvl");
+    let raster = browserTest("planes", "PlaneRegression", plane, "Plane checks passed");
+    let bytes = Sources_push(
+        source("@std/encoding/byte_view.rs.wvl"),
+        "@std/encoding/json_stream.rs.wvl"
+    );
+    let inputs = Sources_push(
+        Sources_push(bytes, "wvl/atlas.rs.wvl"),
+        "tests/library/reader.rs.wvl"
+    );
+    let reader = test("reader", "AtlasReaderChecks.main", inputs, "42");
+    Targets_push(Targets_push(Targets_push(t, topology), raster), reader)
+}
+
+fn laws(t: Targets) -> Targets
+{
+    let base = Sources_push(source("wvl/atlas.rs.wvl"), "@std/lawspec/finite.rs.wvl");
+    let finite = Sources_push(base, "tests/lawspec/finite.rs.wvl");
+    let domains = test("finite", "AtlasFiniteChecks.main", finite, "42");
+    let parse = Sources_push(base, "@std/parsing/*.wvl");
+    let reader = Sources_push(parse, "@std/lawspec/reader.rs.wvl");
+    let printer = Sources_push(reader, "@std/lawspec/format.rs.wvl");
+    let compare = Sources_push(printer, "@std/lawspec/finite_reader.rs.wvl");
+    let api = Sources_push(compare, "@std/lawspec/api.rs.wvl");
+    let files = Sources_push(
+        Sources_push(api, "tests/lawspec/model.rs.wvl"),
+        "tests/lawspec/api.rs.wvl"
+    );
+    Targets_push(Targets_push(t, domains), test("laws", "AtlasSpecChecks.main", files, "42"))
+}
+
+fn main() -> Text
+{
+    let app = build(page("index", "BibleAtlas", atlas()));
+    let checks = Sources_push(atlas(), "tests/*.rs.wvl");
+    let browser = Targets_push(
+        app,
+        browserTest("browser", "AtlasRegression", checks, "Atlas checks passed")
+    );
+    let pure = Sources_push(logic(), "wvl/logic/tests/*.rs.wvl");
+    let rules = Targets_push(browser, test("logic", "AtlasLogicTests.main", pure, "42"));
+    let pixels = Sources_push(source("scripts/input.rs.wvl"), "scripts/raster.rs.wvl");
+    let tools = Targets_push(rules, test("raster", "BuildRaster.check", pixels, "true"));
+    let targets = Targets_push(tools, page("field", "AtlasClient", fieldAtlas()));
+    manifest(Project("public", "", laws(library(targets))))
+}

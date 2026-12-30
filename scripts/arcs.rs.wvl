@@ -1,0 +1,334 @@
+module BuildArcs
+
+import AtlasInput (
+    Cursor,
+    input,
+    raw,
+    at,
+    expect,
+    skip,
+    step,
+    lookupField,
+    string,
+    number,
+    decimal,
+    cat,
+    join,
+    quoted,
+    requireInput
+)
+
+export
+    main
+
+// A picked arc belongs to a named region according to its explicit
+// membership list. Point order varies by arc. Require degree two and
+// consume each part exactly once, keeping separate rings for islands
+// and holes. Coordinates stay on the original integer grid.
+type Names = Set<Text>
+type Used = Set<Int>
+
+struct Part
+{
+    start: Text,
+    finish: Text,
+    forward: Text,
+    backward: Text
+}
+
+type Parts = Vec<Part>
+
+struct Chain
+{
+    first: Text,
+    last: Text,
+    body: Text,
+    used: Used
+}
+
+fn after(c: Cursor) -> Cursor
+{
+    if at(c) == 44
+    {
+        step(c)
+    }
+    else
+    {
+        c
+    }
+}
+
+fn names(c: Cursor, s: Names) -> Names
+{
+    if at(c) == 93
+    {
+        s
+    }
+    else
+    {
+        names(after(skip(c)), Names_insert(s, string(c)))
+    }
+}
+
+fn point(c: Cursor) -> Text
+{
+    let x = expect(c, 91);
+    let y = expect(skip(x), 44);
+    let end = expect(skip(y), 93);
+    join(decimal(number(x) / 1000000000), ",", decimal(number(y) / 1000000000))
+}
+
+fn extend(a: Part, p: Text) -> Part
+{
+    Part(
+        Part_start(a),
+        p,
+        join(Part_forward(a), ",", p),
+        join(",", Part_finish(a), Part_backward(a))
+    )
+}
+
+fn points(c: Cursor, a: Part) -> Part
+{
+    if at(c) == 93
+    {
+        a
+    }
+    else
+    {
+        points(after(skip(c)), extend(a, point(c)))
+    }
+}
+
+fn part(c: Cursor) -> Part
+{
+    let start = expect(c, 91);
+    let p = point(start);
+    let tail = expect(skip(start), 44);
+    let ok = requireInput(at(tail) == 91);
+    points(tail, Part(p, p, "", ""))
+}
+
+fn parts(c: Cursor, a: Parts) -> Parts
+{
+    if at(c) == 93
+    {
+        a
+    }
+    else
+    {
+        parts(after(skip(c)), Parts_push(a, part(c)))
+    }
+}
+
+fn collect(c: Cursor, keys: Names, a: Parts) -> Parts
+{
+    let k = string(lookupField(c, "key"));
+    if Names_has(keys, k)
+    {
+        parts(expect(lookupField(c, "parts"), 91), a)
+    }
+    else
+    {
+        a
+    }
+}
+
+fn arcs(c: Cursor, keys: Names, a: Parts) -> Parts
+{
+    if at(c) == 93
+    {
+        a
+    }
+    else
+    {
+        arcs(after(skip(c)), keys, collect(c, keys, a))
+    }
+}
+
+fn touches(p: Part, s: Text) -> Int
+{
+    (
+        if Part_start(p) == s
+        {
+            1
+        }
+        else
+        {
+            0
+        }
+    ) + (
+        if Part_finish(p) == s
+        {
+            1
+        }
+        else
+        {
+            0
+        }
+    )
+}
+
+fn degree(a: Parts, p: Text, i: Int) -> Int
+{
+    if i == Parts_len(a)
+    {
+        0
+    }
+    else
+    {
+        touches(Parts_get(a, i), p) + degree(a, p, i + 1)
+    }
+}
+
+fn valid(a: Parts, i: Int) -> Bool
+{
+    if i == Parts_len(a)
+    {
+        i > 0
+    }
+    else
+    {
+        degree(a, Part_start(Parts_get(a, i)), 0) == 2 && degree(a, Part_finish(Parts_get(a, i)), 0) ==
+            2 && valid(a, i + 1)
+    }
+}
+
+fn chain(c: Chain, p: Part, i: Int) -> Chain
+{
+    let forward = Chain_last(c) == Part_start(p);
+    let finish = if forward
+    {
+        Part_finish(p)
+    }
+    else
+    {
+        Part_start(p)
+    };
+    let more = if forward
+    {
+        Part_forward(p)
+    }
+    else
+    {
+        Part_backward(p)
+    };
+    Chain(Chain_first(c), finish, cat(Chain_body(c), more), Used_insert(Chain_used(c), i))
+}
+
+fn walk(a: Parts, c: Chain, i: Int) -> Chain
+{
+    if Chain_first(c) == Chain_last(c)
+    {
+        c
+    }
+    else
+    {
+        if !Used_has(Chain_used(c), i) && touches(Parts_get(a, i), Chain_last(c)) > 0
+        {
+            walk(a, chain(c, Parts_get(a, i), i), 0)
+        }
+        else
+        {
+            walk(a, c, i + 1)
+        }
+    }
+}
+
+fn start(a: Parts, p: Part, i: Int, used: Used) -> Chain
+{
+    let c = Chain(
+        Part_start(p),
+        Part_finish(p),
+        cat(Part_start(p), Part_forward(p)),
+        Used_insert(used, i)
+    );
+    walk(a, c, 0)
+}
+
+fn add(a: Parts, c: Chain, i: Int, s: Text) -> Text
+{
+    let open = if i == 0
+    {
+        "["
+    }
+    else
+    {
+        ",["
+    };
+    rings(a, i + 1, Chain_used(c), cat(s, join(open, Chain_body(c), "]")))
+}
+
+fn rings(a: Parts, i: Int, used: Used, s: Text) -> Text
+{
+    if i == Parts_len(a)
+    {
+        cat(s, "]")
+    }
+    else
+    {
+        if Used_has(used, i)
+        {
+            rings(a, i + 1, used, s)
+        }
+        else
+        {
+            add(a, start(a, Parts_get(a, i), i, used), i, s)
+        }
+    }
+}
+
+fn polygon(c: Cursor, k: Cursor) -> Text
+{
+    let keys = names(expect(k, 91), Names_empty());
+    let a = arcs(c, keys, Parts_empty());
+    let ok = requireInput(valid(a, 0));
+    rings(a, 0, Used_empty(), "[")
+}
+
+fn region(c: Cursor, k: Text, v: Cursor, s: Text) -> Text
+{
+    let sep = if s == ""
+    {
+        ""
+    }
+    else
+    {
+        ","
+    };
+    if k == "Place:unrecorded-land"
+    {
+        s
+    }
+    else
+    {
+        join(cat(s, sep), quoted(k), cat(":", polygon(c, v)))
+    }
+}
+
+fn regions(c: Cursor, r: Cursor, s: Text) -> Text
+{
+    if at(r) == 125
+    {
+        s
+    }
+    else
+    {
+        entry(c, string(r), expect(skip(r), 58), s)
+    }
+}
+
+fn entry(c: Cursor, k: Text, v: Cursor, s: Text) -> Text
+{
+    regions(c, after(skip(v)), region(c, k, v, s))
+}
+
+fn main() -> Text needs { Input, State }
+{
+    let c = input();
+    let ok = requireInput(number(lookupField(c, "scale")) == 10000000000000);
+    let a = expect(lookupField(c, "arcs"), 91);
+    let r = expect(lookupField(c, "regions"), 123);
+    let head = join("{\"scale\":10000,\"stop\":", raw(lookupField(c, "stop")), ",\"regions\":{");
+    join(head, regions(a, r, ""), "}}")
+}

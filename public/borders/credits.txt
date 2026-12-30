@@ -1,0 +1,39 @@
+Adapted by polygonizing, clipping, simplifying, recoloring and labeling atlas geometry. Dated maps are interpretations. Adapted geography shared under CC BY-SA 4.0 https://creativecommons.org/licenses/by-sa/4.0/
+https://github.com/donovansmith44/your-word-is-truth-interactive-atlas/tree/ec2e7cbaef8405cc35340eda6fccb56d82595e53/data/curated/maps/
+
+Upstream atlas source register
+
+Natural Earth land, lakes and Jordan river geometry — public domain; https://www.naturalearthdata.com/about/terms-of-use/
+
+OpenBible.info, Bible-Geocoding-Data — CC BY 4.0; https://github.com/openbibleinfo/Bible-Geocoding-Data
+
+Pleiades: A Gazetteer of Past Places — CC BY 3.0; https://pleiades.stoa.org
+
+Levin, Noam (2013): Survey of Western Palestine 1880, Palestine Exploration Fund 1:63,360 mosaicked map. PANGAEA — CC BY 3.0; https://doi.org/10.1594/PANGAEA.819656
+
+Wikidata — CC0 1.0; https://www.wikidata.org/wiki/Wikidata:Licensing
+
+GeoNames — CC BY 4.0; https://www.geonames.org/about.html
+
+Published grid references — public-domain coordinate facts; individual works cited in each site's provenance
+
+Bible Atlas map-era research, October 2026 — CC0 1.0; https://creativecommons.org/publicdomain/zero/1.0/
+
+Biblica Open Bible Map 05: The Twelve Tribes of Israel, by Biblica, Inc, and Biblica Open Study Bible Resources (Wikimedia Commons) — CC BY-SA 4.0; https://commons.wikimedia.org/wiki/File:Biblica_Open_Bible_Map_05_The_Twelve_Tribes_of_Israel.png
+
+Biblica Open Bible Map 04: The Exodus and Conquest of Canaan, by Biblica, Inc, and Biblica Open Study Bible Resources (Wikimedia Commons) — CC BY-SA 4.0; https://commons.wikimedia.org/wiki/File:Biblica_Open_Bible_Map_04_The_Exodus_and_Conquest_of_Canaan.png
+
+Biblica Open Bible Map COLOR 7: Matthew 2, by Biblica, Inc, and Biblica Open Study Bible Resources (Wikimedia Commons) — CC BY-SA 4.0; https://commons.wikimedia.org/wiki/File:Biblica_Open_Bible_Map_COLOR_7_Matthew_2.png
+
+12 Tribes of Israel Map.svg, by Richardprins after Kordas, יוסי and Janz (Wikimedia Commons) — CC BY-SA 3.0; https://commons.wikimedia.org/wiki/File:12_Tribes_of_Israel_Map.svg
+
+Biblica Open Bible Map 02-03: The World of the Patriarchs, by Biblica, Inc, and Biblica Open Study Bible Resources (Wikimedia Commons) — CC BY-SA 4.0; https://commons.wikimedia.org/wiki/File:Biblica_Open_Bible_Map_02_03_The_World_of_the_Patriarchs.png
+
+Biblica Open Bible Map 06: The Kingdoms of Saul, David and Solomon, by Biblica, Inc, and Biblica Open Study Bible Resources (Wikimedia Commons) — CC BY-SA 4.0; https://commons.wikimedia.org/wiki/File:Biblica_Open_Bible_Map_06_The_Kingdoms_of_Saul_David_and_Solomon.png
+
+Biblica Open Bible Map 07: The Kingdoms of Israel and Judah, by Biblica, Inc, and Biblica Open Study Bible Resources (Wikimedia Commons) — CC BY-SA 4.0; https://commons.wikimedia.org/wiki/File:Biblica_Open_Bible_Map_07_The_Kingdoms_of_Israel_and_Judah.png
+
+Biblica Open Bible Map 10: The Babylonian Empire c. 600 BC, by Biblica, Inc, and Biblica Open Study Bible Resources (Wikimedia Commons) — CC BY-SA 4.0; https://commons.wikimedia.org/wiki/File:Biblica_Open_Bible_Map_10_The_Babylonian_Empire_c600BC.png
+
+DEGA MD: Herod Antipas Tetrarchy, Wikimedia Commons — CC BY-SA 4.0; https://commons.wikimedia.org/wiki/File:Herod_Antipas_Tetrarchy.svg
+Roads from Biblica Open Bible Map 13, The Ministry of Jesus. Biblica, Inc, and Biblica Open Study Bible Resources (CC-BY-SA-4.0). Adapted by grouping and styling multipart road traces. https://commons.wikimedia.org/wiki/File:Biblica_Open_Bible_Map_13_The_Ministry_of_Jesus.png

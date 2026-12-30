@@ -1,0 +1,131 @@
+module architecture
+export Solid, Plan, design
+
+// Lengths are hundredths of a cubit in the two textual models. The gate uses
+// the same drawing grid but has no claim to surveyed dimensions.
+enum Solid { Block, Cylinder, Basin, Finial }
+enum Plan { Piece(kind: Solid, color: Text, x: Int, base: Int, z: Int, width: Int, height: Int, depth: Int), Together(a: Plan, b: Plan), Row(count: Int, dx: Int, dy: Int, dz: Int, detail: Plan), Mirror(detail: Plan), Radial(count: Int, x: Int, z: Int, radius: Int, detail: Plan) }
+
+fn box(color: Text, x: Int, base: Int, z: Int, width: Int, height: Int, depth: Int) -> Plan {
+    Piece(Block(), color, x, base, z, width, height, depth)
+}
+fn drum(color: Text, x: Int, base: Int, z: Int, width: Int, height: Int) -> Plan {
+    Piece(Cylinder(), color, x, base, z, width, height, width)
+}
+fn three(a: Plan, b: Plan, c: Plan) -> Plan { Together(a, Together(b, c)) }
+fn four(a: Plan, b: Plan, c: Plan, d: Plan) -> Plan { Together(Together(a, b), Together(c, d)) }
+
+fn base(w: Int, d: Int) -> Plan {
+    four(box("#875f40", 0, -300, 0, w-200, 100, d-200),
+         box("#b18955", 0, -220, 0, w+50, 40, d+50),
+         box("#bd9969", 0, -180, 0, w, 150, d),
+         box("#d5af7c", 0, -35, 0, w, 35, d))
+}
+fn altar(x: Int, y: Int, w: Int, h: Int) -> Plan {
+    let corner = (w-45)/2;
+    let horns = Mirror(Row(2, w-45, 0, 0, box("#efa83c", x-corner, y+h, corner, 45, 86, 45)));
+    four(box("#b66a2b", x, y, 0, w, h, w),
+         box("#76472a", x, y+h, 0, w-35, 8, w-35),
+         box("#efa83c", x, y+h*48/100, 0, w+26, 26, w+26), horns)
+}
+
+fn pillar() -> Plan {
+    let foot = Together(box("#b66a2b", 2500, 400, 900, 400, 170, 400), drum("#efa83c", 2500, 570, 900, 390, 60));
+    let rings = Together(Row(2, 0, 80, 0, drum("#efa83c", 2500, 680, 900, 370, 33)),
+                         Row(3, 0, 80, 0, drum("#efa83c", 2500, 2190, 900, 370, 33)));
+    let capital = three(Piece(Basin(), "#b66a2b", 2500, 2430, 900, 520, 300, 520),
+                        Radial(12, 2500, 900, 214, Piece(Finial(), "#efa83c", 0, 2560, 0, 54, 197, 54)),
+                        drum("#efa83c", 2500, 2730, 900, 540, 72));
+    four(foot, drum("#b66a2b", 2500, 630, 900, 348, 1800), rings, capital)
+}
+fn gallery(level: Int) -> Plan {
+    let width = 700-level*100;
+    let z = 1000+width/2;
+    let y = 400+level*500;
+    three(box("paving", -1800, y, z, 6200, 500, width),
+          box("#f3d6a3", -1800, y+470, z, 6300, 52, width+65),
+          Row(8, 770, 0, 0, box("#56331f", -4500, y+210, 1000+width, 87, 177, 18)))
+}
+fn facade() -> Plan {
+    let windows = Row(10, 570, 0, 0, Together(box("#efa83c", -4400, 2350, 1000, 240, 500, 27),
+                                                box("#56331f", -4400, 2391, 1020, 167, 420, 20)));
+    let portal = four(box("#fff0d0", 1700, 400, 800, 1000, 3000, 400),
+                      box("#f3d6a3", 2200, 400, 700, 80, 2600, 170),
+                      box("#efa83c", 2260, 400, 600, 70, 2600, 60),
+                      box("#efa83c", 1200, 400, 400, 90, 1900, 60));
+    let detail = Row(15, 400, 0, 0, box("#f3d6a3", -4600, 2000, 1000, 100, 100, 58));
+    four(three(gallery(0), gallery(1), gallery(2)), windows, detail, Together(portal, pillar()))
+}
+fn roof() -> Plan {
+    let trim = four(box("#efa83c", -1300, 3100, 0, 7060, 50, 2060),
+                    box("#f3d6a3", -1300, 3280, 0, 7100, 140, 2100),
+                    box("#efa83c", -1300, 3400, 0, 7200, 65, 2200),
+                    box("#fff0d0", -1300, 3465, 0, 7100, 70, 2100));
+    Together(trim, Mirror(Row(18, 400, 0, 0, box("#efa83c", -4700, 3500, 1000, 60, 125, 60))))
+}
+fn stairs(i: Int) -> Plan {
+    let tread = box("paving", 3100+i*115, 10, 0, 120, (8-i)*49, 2300);
+    if i == 7 { tread } else { Together(tread, stairs(i+1)) }
+}
+fn temple() -> Plan {
+    let tiles = Row(31, 400, 0, 0, Row(17, 0, 0, 400, box("paving", -6000, -10, -3200, 397, 20, 397)));
+    let steps = three(box("#ae8551", -1300, 0, 0, 8800, 300, 4400),
+                      box("#f3d6a3", -1300, 300, 0, 8900, 100, 4500),
+                      stairs(0));
+    let porch = four(box("#56331f", 1230, 400, 0, 30, 1900, 750),
+                     box("#efa83c", 1200, 2300, 0, 100, 82, 840),
+                     box("#e2c89d", 1700, 2900, 0, 1000, 500, 2000),
+                     box("#efa83c", 2250, 2840, 0, 80, 100, 1300));
+    let house = four(box("#e2c89d", -1800, 400, 0, 6000, 3000, 2000), Mirror(facade()), porch, roof());
+    let wall = three(box("#e2c89d", -400, 10, 2900, 11000, 250, 200),
+                     box("#f3d6a3", -400, 260, 2900, 11100, 40, 250),
+                     Row(16, 700, 0, 0, box("#fff0d0", -5700, 100, 2900, 290, 300, 290)));
+    let sea = three(drum("#b66a2b", 4000, 0, 1900, 500, 200),
+                    Piece(Basin(), "#b66a2b", 4000, 200, 1900, 1000, 500, 1000),
+                    drum("#426c70", 4000, 700, 1900, 950, 10));
+    four(Together(base(12400, 6800), tiles), steps, house, three(Mirror(wall), altar(5000, 10, 1000, 500), sea))
+}
+
+fn post(x: Int, z: Int) -> Plan {
+    three(drum("#b66a2b", x, 0, z, 64, 560), drum("#fff0d0", x, 550, z, 85, 35),
+          box("#725439", x, 0, z, 100, 45, 100))
+}
+fn court() -> Plan {
+    let side = Row(20, 500, 0, 0, Together(post(-5000, 2500), box("#fff0d0", -4750, 24, 2500, 494, 476, 28)));
+    let west = Row(10, 0, 0, 500, Together(post(-5000, -2500), box("#fff0d0", -5000, 24, -2250, 28, 476, 494)));
+    let east = Together(Row(11, 0, 0, 500, post(5000, -2500)),
+                        Mirror(Row(3, 0, 0, 500, box("#fff0d0", 5000, 24, 1250, 28, 476, 494))));
+    four(Mirror(side), west, east, Row(20, 0, 0, 100, box("curtain", 5000, 0, -950, 45, 500, 100)))
+}
+fn tabernacle() -> Plan {
+    let covers = Row(15, 200, 0, 0, Together(box("hide", -3600, 1000, 0, 202, 57, 1180),
+                                             Mirror(box("hide", -3600, 60, 515, 199, 970, 73))));
+    let tent = four(box("#8d5e3e", -2200, 0, 0, 3000, 1000, 1000), covers,
+                    Row(10, 0, 0, 100, box("curtain", -690, 0, -450, 30, 1000, 102)),
+                    Together(Row(5, 0, 0, 250, drum("#efa83c", -640, 0, -500, 36, 1050)),
+                             Mirror(Row(7, 500, 0, 0, drum("#b66a2b", -3700, 0, 560, 36, 1040)))));
+    let laver = three(drum("#b66a2b", 700, 0, 0, 180, 190),
+                      Piece(Basin(), "#efa83c", 700, 180, 0, 390, 145, 390),
+                      drum("#52767a", 700, 325, 0, 365, 8));
+    four(base(11400, 6600), court(), tent, Together(altar(2500, 0, 500, 300), laver))
+}
+
+// Four transverse walls bound three chambers on each side of the passage.
+fn masonry(x: Int, z: Int, n: Int, along: Bool, levels: Int) -> Plan {
+    let dx = if along { 300 } else { 0 };
+    let dz = if along { 0 } else { 300 };
+    let count = levels + ((x/100 + 2*z/100 + n*n + 100) % 5) % 3 - 1;
+    let stack = Row(count, 0, 170, 0, box("ashlar", x, 0, z, 294, 167, 296));
+    if n == 1 { stack } else { Together(stack, masonry(x+dx, z+dz, n-1, along, levels)) }
+}
+fn gate() -> Plan {
+    let floor = Row(16, 400, 0, 0, Row(5, 0, 0, 200, box("paving", -3200, 0, -400, 389, 19, 193)));
+    let walls = four(masonry(-2400, 1900, 17, true, 4),
+                     Row(4, 1600, 0, 0, masonry(-2400, 600, 4, false, 5)),
+                     Row(2, 4800, 0, 0, masonry(-2400, 2200, 2, false, 5)),
+                     Row(2, 4800, 0, 0, masonry(-2700, 600, 5, false, 6)));
+    three(base(7000, 5800), floor, Mirror(walls))
+}
+fn design(i: Int) -> Plan requires { i >= 0 && i < 3 } {
+    if i == 0 { temple() } else { if i == 1 { tabernacle() } else { gate() } }
+}

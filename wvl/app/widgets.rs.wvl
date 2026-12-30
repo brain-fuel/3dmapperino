@@ -1,0 +1,208 @@
+module Widgets
+
+import DOM (
+    Element,
+    setText,
+    setAttr,
+    attr,
+    setStyle,
+    append,
+    create,
+    find,
+    on,
+    getInt,
+    setInt,
+    subscribed
+)
+import UI (
+    decimal
+)
+
+export
+    cat,
+    join,
+    px,
+    node,
+    style,
+    button,
+    toggle,
+    show,
+    panel,
+    link,
+    set,
+    pin,
+    small,
+    ink,
+    paper,
+    shadow,
+    label,
+    enabled
+
+fn cat(a: Text, b: Text) -> Text
+{
+    text_concat(a, b)
+}
+
+fn join(a: Text, b: Text, c: Text) -> Text
+{
+    cat(a, cat(b, c))
+}
+
+fn px(x: Int) -> Text
+{
+    cat(decimal(x), "px")
+}
+
+fn ink() -> Text
+{
+    "#173f3e"
+}
+
+fn paper() -> Text
+{
+    "#fffcf2"
+}
+
+fn shadow() -> Text
+{
+    "0 3px 16px #2c241829,0 1px 3px #2c24181a"
+}
+
+fn node(parent: Element, tag: Text, id: Text, body: Text) -> Element
+{
+    let e = create(tag);
+    let setup = (id == "" || setAttr(e, "id", id)) && setText(e, body) && append(parent, e);
+    e
+}
+
+fn set(id: Text, s: Text) -> Bool
+{
+    setText(find(id), s)
+}
+
+fn style(e: Element, k: Text, v: Text) -> Bool
+{
+    setStyle(e, k, v)
+}
+
+fn label(e: Element, s: Text) -> Bool
+{
+    setAttr(e, "aria-label", s) && setAttr(e, "title", s)
+}
+
+fn pin(e: Element, x: Text, y: Text) -> Bool
+{
+    style(e, "position", "absolute") && style(e, "left", x) && style(e, "top", y)
+}
+
+fn panel(e: Element) -> Bool
+{
+    style(e, "background", paper()) && style(e, "border-radius", "12px") && style(
+        e,
+        "box-shadow",
+        shadow()
+    ) && style(e, "padding", "6px")
+}
+
+fn button(parent: Element, id: Text, s: Text) -> Element
+{
+    let e = node(parent, "button", id, s);
+    let format = style(e, "font", "600 14px system-ui") && style(e, "border", "none") && style(
+        e,
+        "cursor",
+        "pointer"
+    ) && style(e, "padding", "9px 12px") && style(e, "border-radius", "8px") && style(
+        e,
+        "background",
+        "transparent"
+    ) && style(e, "color", ink());
+    let watch = on(e, "click");
+    e
+}
+
+fn toggle(id: Text, active: Bool) -> Bool
+{
+    let e = find(id);
+    setAttr(
+        e,
+        "aria-pressed",
+        if active
+        {
+            "true"
+        }
+        else
+        {
+            "false"
+        }
+    ) && style(
+        e,
+        "background",
+        if active
+        {
+            ink()
+        }
+        else
+        {
+            "transparent"
+        }
+    ) && style(
+        e,
+        "color",
+        if active
+        {
+            paper()
+        }
+        else
+        {
+            ink()
+        }
+    )
+}
+
+fn enabled(id: Text) -> Bool
+{
+    attr(find(id), "data-show") == "yes"
+}
+
+fn show(id: Text, b: Bool) -> Bool
+{
+    setAttr(
+        find(id),
+        "data-show",
+        if b
+        {
+            "yes"
+        }
+        else
+        {
+            "no"
+        }
+    ) && style(
+        find(id),
+        "display",
+        if b
+        {
+            "flex"
+        }
+        else
+        {
+            "none"
+        }
+    )
+}
+
+fn link(parent: Element, s: Text, url: Text) -> Element
+{
+    let e = node(parent, "a", "", s);
+    let a = setAttr(e, "href", url) && style(e, "color", "#205859") && style(
+        e,
+        "font",
+        "600 13px system-ui"
+    );
+    e
+}
+
+fn small(w: Int) -> Bool
+{
+    w <= 720
+}

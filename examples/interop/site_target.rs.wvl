@@ -1,0 +1,196 @@
+module SiteTarget
+
+export
+    emit,
+    emit_site
+
+// Lower the scene, batch and camera commands to the Three.js browser ABI.
+// The target owns GPU resources and DOM listeners. SiteView owns input
+// interpretation and SiteInstances supplies geometry and lighting.
+fn cat(a: Text, b: Text) -> Text
+{
+    text_concat(a, b)
+}
+
+fn join(a: Text, b: Text, c: Text) -> Text
+{
+    cat(a, cat(b, c))
+}
+
+fn line(code: Text, stmt: Text) -> Text
+{
+    join(code, stmt, ";\n")
+}
+
+fn bind_js(code: Text, name: Text, rhs: Text) -> Text
+{
+    line(code, join("const ", name, cat("=", rhs)))
+}
+
+fn call(name: Text, args: Text) -> Text
+{
+    join("M['", name, cat("'](", cat(args, ")")))
+}
+
+fn act(name: Text, args: Text) -> Text
+{
+    call("SiteView.update", cat("model,", call(cat("SiteCamera.", name), args)))
+}
+
+fn creation() -> Text
+{
+    let a = line("", "import * as GPU from 'three'");
+    let b = line(
+        a,
+        "import {RoundedBoxGeometry as BoxGeometry3D} from 'three/addons/geometries/RoundedBoxGeometry.js'"
+    );
+    let c = cat(b, "export function createSite(canvas,site){\n");
+    let d = line(c, "site=BigInt(site)");
+    let e = bind_js(d, "[,batches,settings]", call("SiteInstances.scene", "site"));
+    let g = bind_js(
+        e,
+        "[,roughness,sky,ground,ambient,lighting,alpha,antialias,shadows]",
+        "settings"
+    );
+    let h = bind_js(g, "world", "new GPU.Scene()");
+    let i = bind_js(h, "camera", "new GPU.OrthographicCamera()");
+    let j = bind_js(i, "renderer", "new GPU.WebGLRenderer({canvas,alpha,antialias})");
+    let k = line(
+        j,
+        join(
+            "renderer.setPixelRatio(",
+            call("SiteCamera.deviceScale", "globalThis.devicePixelRatio||1"),
+            ")"
+        )
+    );
+    let l = line(k, "Object.assign(renderer.shadowMap,{enabled:shadows,type:GPU.PCFShadowMap})");
+    bind_js(l, "material", "new GPU.MeshStandardMaterial({roughness})")
+}
+
+fn upload(code: Text) -> Text
+{
+    let a = cat(code, "for(const [,kind,shape,n,transforms,colors] of batches){\n");
+    let b = bind_js(
+        a,
+        "geometry",
+        "shape[0]===0?new BoxGeometry3D(1,1,1,Number(shape[1]),shape[2]):new GPU.CylinderGeometry(shape[1],shape[2],1,Number(shape[3]))"
+    );
+    let c = bind_js(b, "mesh", "new GPU.InstancedMesh(geometry,material,Number(n))");
+    let d = line(c, "mesh.instanceMatrix.array.set(transforms)");
+    let e = line(
+        d,
+        "mesh.instanceColor=new GPU.InstancedBufferAttribute(new Float32Array(colors),3)"
+    );
+    let g = line(e, "Object.assign(mesh,{name:kind,castShadow:shadows,receiveShadow:shadows})");
+    cat(line(g, "world.add(mesh)"), "}\n")
+}
+
+fn light(code: Text) -> Text
+{
+    let a = bind_js(
+        code,
+        "[,ink,power,sx,sy,sz,pixels,side,min,max,normalBias,bias,radius]",
+        "lighting"
+    );
+    let b = bind_js(a, "sun", "new GPU.DirectionalLight(ink,power)");
+    let c = line(b, "sun.position.set(Number(sx),Number(sy),Number(sz))");
+    let d = line(c, "sun.castShadow=shadows");
+    let e = line(d, "sun.shadow.mapSize.set(Number(pixels),Number(pixels))");
+    let g = line(
+        e,
+        "Object.assign(sun.shadow.camera,{left:-Number(side),right:Number(side),bottom:-Number(side),top:Number(side),near:Number(min),far:Number(max)})"
+    );
+    let h = line(g, "sun.shadow.camera.updateProjectionMatrix()");
+    let i = line(h, "Object.assign(sun.shadow,{normalBias,bias,radius:Number(radius)})");
+    line(i, "world.add(new GPU.HemisphereLight(sky,ground,ambient),sun)")
+}
+
+fn frame(code: Text) -> Text
+{
+    let a = line(code, cat("let model=", call("SiteView.openSite", "site,1n,1n")));
+    let b = bind_js(a, "live", cat("()=>", call("SiteView.alive", "model")));
+    let c = cat(b, "function draw(){if(!live())return;\n");
+    let d = bind_js(c, "[,eye,target,lens,zoom]", call("SiteView.frame", "model"));
+    let e = bind_js(d, "[,,,left,right,top,bottom,near,far]", "lens");
+    let g = line(e, "Object.assign(camera,{left,right,top,bottom,near,far,zoom})");
+    let h = line(g, "camera.position.fromArray(eye,1)");
+    let i = line(h, "camera.lookAt(target[1],target[2],target[3])");
+    let j = line(i, "camera.updateProjectionMatrix()");
+    let k = cat(line(j, "renderer.render(world,camera)"), "}\n");
+    let l = bind_js(k, "send", "next=>{if(model!==next){model=next;draw()}}");
+    let m = cat(l, "function resize(){if(!live())return;\n");
+    let n = bind_js(m, "{clientWidth:w,clientHeight:h}", "canvas");
+    let o = line(n, "if(!w||!h)return");
+    let p = line(o, "renderer.setSize(w,h,false)");
+    cat(line(p, join("send(", act("Resize", "BigInt(w),BigInt(h)"), ")")), "}\n")
+}
+
+fn listen(code: Text, event: Text, body: Text) -> Text
+{
+    let name = join("canvas.addEventListener('", event, "',e=>{");
+    line(code, join(name, body, "},{signal:events.signal,passive:false})"))
+}
+
+fn send(action: Text, args: Text) -> Text
+{
+    join("send(", call(cat("SiteView.", action), cat("model,", args)), ")")
+}
+
+fn events(code: Text) -> Text
+{
+    let a = bind_js(code, "events", "new AbortController()");
+    let b = bind_js(a, "previousTouch", "canvas.style.touchAction");
+    let c = line(b, "canvas.style.touchAction='none'");
+    let d = bind_js(
+        c,
+        "xy",
+        "e=>{const r=canvas.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top]}"
+    );
+    let e = listen(d, "contextmenu", "e.preventDefault()");
+    let g = listen(
+        e,
+        "pointerdown",
+        cat(
+            "canvas.setPointerCapture(e.pointerId);",
+            send("press", "BigInt(e.pointerId),...xy(e),e.button===2||e.shiftKey")
+        )
+    );
+    let h = listen(g, "pointermove", send("move", "BigInt(e.pointerId),...xy(e)"));
+    let i = send("release", "BigInt(e.pointerId)");
+    let j = listen(listen(listen(h, "pointerup", i), "pointercancel", i), "lostpointercapture", i);
+    let k = listen(
+        j,
+        "wheel",
+        cat(
+            "e.preventDefault();",
+            send("scroll", "e.deltaY,BigInt(e.deltaMode),e.ctrlKey,...xy(e)")
+        )
+    );
+    let l = bind_js(k, "observer", "new ResizeObserver(resize)");
+    line(line(l, "observer.observe(canvas)"), "resize()")
+}
+
+fn finish(code: Text) -> Text
+{
+    let a = cat(code, "function dispose(){if(!live())return;\n");
+    let b = line(a, cat("model=", call("SiteView.closeSite", "model")));
+    let c = line(b, "observer.disconnect();events.abort();canvas.style.touchAction=previousTouch");
+    let d = line(
+        c,
+        "for(const m of world.children)if(m.isInstancedMesh){m.dispose();m.geometry.dispose()}"
+    );
+    let e = cat(line(d, "sun.shadow.dispose();material.dispose();renderer.dispose()"), "}\n");
+    let g = bind_js(e, "reset", join("()=>send(", act("Home", ""), ")"));
+    let h = bind_js(g, "zoom", join("k=>send(", act("Zoom", "k"), ")"));
+    cat(h, "return {reset,zoom,resize,draw,dispose}}\n")
+}
+
+fn emit() -> Text
+{
+    finish(events(frame(light(upload(creation())))))
+}
+
+fn emit_site() -> Text
+{
+    emit()
+}

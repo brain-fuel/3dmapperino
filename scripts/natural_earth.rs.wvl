@@ -1,0 +1,85 @@
+module NaturalEarth
+
+import AtlasInput (
+    readData,
+    unsigned,
+    cat,
+    join
+)
+import ByteView (
+    view
+)
+import Archive (
+    Entry,
+    Entries,
+    Index,
+    unpack
+)
+import Shapefile (
+    Summary,
+    validate
+)
+
+export
+    main,
+    shape
+
+fn summary(s: Summary) -> Text
+{
+    let counts = join(unsigned(Summary_records(s)), " records, ", unsigned(Summary_parts(s)));
+    if Summary_error(s) == ""
+    {
+        cat(counts, join(" parts, ", unsigned(Summary_points(s)), " vertices"))
+    }
+    else
+    {
+        join(Summary_error(s), " at offset ", unsigned(Summary_offset(s)))
+    }
+}
+
+fn scan(items: Entries, i: Int) -> Text
+{
+    if i == Entries_len(items)
+    {
+        "Missing Natural Earth layer"
+    }
+    else
+    {
+        checkMember(items, i)
+    }
+}
+
+fn checkMember(items: Entries, i: Int) -> Text
+{
+    let member = Entries_get(items, i);
+    let name = Entry_name(member);
+    if name == "ne_10m_lakes.shp" || name == "ne_10m_land.shp"
+        || name == "ne_10m_rivers_lake_centerlines.shp"
+    {
+        join(name, "  ", summary(validate(Entry_data(member), 10000, 500000)))
+    }
+    else
+    {
+        scan(items, i + 1)
+    }
+}
+
+fn main() -> Text needs { Input, State }
+{
+    let file = view(readData(buffer_new()));
+    let parts = unpack(file, 16, 33554432);
+    if Index_error(parts) == ""
+    {
+        scan(Index_members(parts), 0)
+    }
+    else
+    {
+        Index_error(parts)
+    }
+}
+
+// Validate an already decoded layer independently of DEFLATE.
+fn shape() -> Text needs { Input, State }
+{
+    summary(validate(view(readData(buffer_new())), 10000, 500000))
+}

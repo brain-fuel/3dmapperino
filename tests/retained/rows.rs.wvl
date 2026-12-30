@@ -1,0 +1,63 @@
+module ReplayRows
+
+import AtlasGazetteer (
+    Entry,
+    Entries
+)
+import AtlasSearch (
+    Terms
+)
+import UI (
+    decimal
+)
+
+export
+    rows
+
+// A repeatable load fixture. Each run allocates fresh rows. The retained
+// application must never call this builder in response to a pan or search.
+fn row(i: Int) -> Entry
+{
+    let id = text_concat("place-", decimal(i));
+    let name = if i == 0
+    {
+        "En-gedi"
+    }
+    else
+    {
+        if i == 1
+        {
+            "Shiloh"
+        }
+        else
+        {
+            id
+        }
+    };
+    Entry(id, name, 30000000 + i * 1000, 34000000 + i * 2000, 2, 1, "", Terms_empty())
+}
+
+fn range(a: Entries, i: Int, end: Int) -> Entries
+{
+    let mid = i + (end - i) / 2;
+    if i >= end
+    {
+        a
+    }
+    else
+    {
+        if end - i > 32
+        {
+            range(range(a, i, mid), mid, end)
+        }
+        else
+        {
+            range(Entries_push(a, row(i)), i + 1, end)
+        }
+    }
+}
+
+fn rows() -> Entries
+{
+    range(Entries_empty(), 0, 1082)
+}

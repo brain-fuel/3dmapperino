@@ -1,0 +1,188 @@
+module AtlasGeometry
+
+import Browser (
+    F64Buffer
+)
+import Cartography (
+    Boundary,
+    Boundaries,
+    Lines,
+    Route,
+    Routes
+)
+import AtlasDecode (
+    line
+)
+import AtlasLines (
+    borders,
+    roads
+)
+import atlas (
+    Atlas,
+    Road,
+    Position,
+    road
+)
+import AtlasOverlay (
+    Area
+)
+import AtlasTerritory (
+    showBorders
+)
+import AtlasPaint (
+    roadVisible,
+    compare
+)
+
+export
+    Geometry,
+    Country,
+    Countries,
+    Vectors,
+    WayLine,
+    Ways,
+    empty,
+    prepare,
+    countries,
+    paths
+
+// Each part owns one packed XYZ array. Index a snapshot only on first
+// use, then share the arrays for navigation, comparisons and hit tests.
+type Vectors = Vec<F64Buffer>
+
+struct Country
+{
+    area: Area,
+    context: Bool,
+    rings: Vectors
+}
+
+type Countries = Vec<Country>
+
+struct WayLine
+{
+    kind: Road,
+    part: Int,
+    xyz: F64Buffer
+}
+
+type Ways = Vec<WayLine>
+type Dates = Map<Int,
+    Countries>
+
+struct Geometry
+{
+    dates: Dates,
+    routes: Ways
+}
+
+fn empty() -> Geometry
+{
+    Geometry(Dates_empty(), Ways_empty())
+}
+
+fn vectors(r: Lines, i: Int, out: Vectors) -> Vectors
+{
+    if i == Lines_len(r)
+    {
+        out
+    }
+    else
+    {
+        vectors(r, i + 1, Vectors_push(out, line(Lines_get(r, i))))
+    }
+}
+
+fn country(a: Boundary) -> Country
+{
+    let p = Position(Boundary_latitude(a) * 100000, Boundary_longitude(a) * 100000);
+    Country(
+        Area(Boundary_id(a), p),
+        Boundary_context(a),
+        vectors(Boundary_rings(a), 0, Vectors_empty())
+    )
+}
+
+fn pack(a: Boundaries, i: Int, out: Countries) -> Countries
+{
+    if i == Boundaries_len(a)
+    {
+        out
+    }
+    else
+    {
+        pack(a, i + 1, Countries_push(out, country(Boundaries_get(a, i))))
+    }
+}
+
+fn path(r: Route) -> WayLine
+{
+    WayLine(road(Route_legend(r), Route_part(r)), Route_part(r), line(Route_line(r)))
+}
+
+fn ways(a: Routes, i: Int, out: Ways) -> Ways
+{
+    if i == Routes_len(a)
+    {
+        out
+    }
+    else
+    {
+        ways(a, i + 1, Ways_push(out, path(Routes_get(a, i))))
+    }
+}
+
+fn paths() -> Ways
+{
+    ways(roads(), 0, Ways_empty())
+}
+
+fn ensure(a: Dates, i: Int) -> Dates
+{
+    if Dates_has(a, i)
+    {
+        a
+    }
+    else
+    {
+        Dates_put(a, i, pack(borders(i), 0, Countries_empty()))
+    }
+}
+
+fn prepare(g: Geometry, s: Atlas) -> Geometry
+{
+    let ways = Geometry_routes(g);
+    let dates = Geometry_dates(g);
+    let current = if showBorders(s)
+    {
+        ensure(dates, Atlas_period(s))
+    }
+    else
+    {
+        dates
+    };
+    let all = if showBorders(s) && compare(s, false)
+    {
+        ensure(current, Atlas_compare(s))
+    }
+    else
+    {
+        current
+    };
+    Geometry(
+        all,
+        if roadVisible(s) && Ways_len(ways) == 0
+        {
+            paths()
+        }
+        else
+        {
+            ways
+        }
+    )
+}
+
+fn countries(g: Geometry, i: Int) -> Countries
+{
+    Dates_get(Geometry_dates(g), i)
+}

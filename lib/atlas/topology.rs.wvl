@@ -1,0 +1,1059 @@
+module AtlasTopology
+
+export
+    Vertex,
+    Arc,
+    Arcs,
+    Ring,
+    Rings,
+    Face,
+    Faces,
+    Mesh,
+    Chain,
+    Hit,
+    Node,
+    Split,
+    Update,
+    Overlay,
+    Search,
+    snap,
+    node,
+    split,
+    polygonize,
+    diagnose,
+    locate,
+    adjacent,
+    simplify,
+    difference,
+    union,
+    interior
+
+// Plane coordinates in integer grid units. A signed, one-based reference
+// traverses an arc forward (+) or backward (-). Each part has its own shell.
+struct Vertex
+{
+    x: Int,
+    y: Int
+}
+
+type Arc = Vec<Vertex>
+type Arcs = Vec<Arc>
+type Ring = Vec<Int>
+type Rings = Vec<Ring>
+
+struct Face
+{
+    id: Text,
+    part: Int,
+    shell: Ring,
+    holes: Rings
+}
+
+type Faces = Vec<Face>
+
+struct Mesh
+{
+    arcs: Arcs,
+    faces: Faces
+}
+
+struct Chain
+{
+    points: Arc,
+    error: Text
+}
+
+enum Hit
+{
+    InFace,
+    OutOfFace,
+    Boundary,
+    Invalid(reason: Text)
+}
+
+enum Node
+{
+    Separate,
+    Junction(at: Vertex),
+    NonIntegral,
+    Overlap,
+    BadSegment
+}
+
+struct Split
+{
+    result: Node,
+    first: Arc,
+    second: Arc
+}
+
+struct Update
+{
+    mesh: Mesh,
+    error: Text
+}
+
+struct Overlay
+{
+    face: Face,
+    error: Text
+}
+
+enum Search
+{
+    Found(at: Vertex),
+    Miss
+}
+
+fn same(a: Vertex, b: Vertex) -> Bool
+{
+    Vertex_x(a) == Vertex_x(b) && Vertex_y(a) == Vertex_y(b)
+}
+
+fn abs(x: Int) -> Int
+{
+    if x < 0
+    {
+        0 - x
+    }
+    else
+    {
+        x
+    }
+}
+
+fn max(a: Int, b: Int) -> Int
+{
+    if a > b
+    {
+        a
+    }
+    else
+    {
+        b
+    }
+}
+
+fn bounded(x: Int) -> Bool
+{
+    x >= -2000000 && x <= 2000000
+}
+
+fn valid(p: Vertex) -> Bool
+{
+    bounded(Vertex_x(p)) && bounded(Vertex_y(p))
+}
+
+fn snap(x: Int, step: Int) -> Int
+    requires
+    {
+        bounded(x) && step > 0 && bounded(step)
+    }
+{
+    let rounded = ((abs(x) + step / 2) / step) * step;
+    if x < 0
+    {
+        0 - rounded
+    }
+    else
+    {
+        rounded
+    }
+}
+
+fn dx(a: Vertex, b: Vertex) -> Int
+{
+    Vertex_x(b) - Vertex_x(a)
+}
+
+fn dy(a: Vertex, b: Vertex) -> Int
+{
+    Vertex_y(b) - Vertex_y(a)
+}
+
+fn turn(a: Vertex, b: Vertex, c: Vertex) -> Int
+{
+    dx(a, b) * dy(a, c) - dy(a, b) * dx(a, c)
+}
+
+fn between(a: Int, b: Int, p: Int) -> Bool
+{
+    (a <= p && p <= b) || (b <= p && p <= a)
+}
+
+fn box(a: Vertex, b: Vertex, p: Vertex) -> Bool
+{
+    between(Vertex_x(a), Vertex_x(b), Vertex_x(p)) && between(Vertex_y(a), Vertex_y(b), Vertex_y(p))
+}
+
+fn on(a: Vertex, b: Vertex, p: Vertex) -> Bool
+{
+    turn(a, b, p) == 0 && box(a, b, p)
+}
+
+fn opposite(x: Int, y: Int) -> Bool
+{
+    (x < 0 && y > 0) || (x > 0 && y < 0)
+}
+
+fn across(a: Vertex, b: Vertex, c: Vertex, d: Vertex) -> Bool
+{
+    opposite(turn(a, b, c), turn(a, b, d)) && opposite(turn(c, d, a), turn(c, d, b))
+}
+
+fn touches(a: Vertex, b: Vertex, c: Vertex, d: Vertex) -> Bool
+{
+    on(a, b, c) || on(a, b, d) || on(c, d, a) || on(c, d, b) || across(a, b, c, d)
+}
+
+fn gcd(a: Int, b: Int) -> Int
+{
+    if b == 0
+    {
+        a
+    }
+    else
+    {
+        gcd(b, a % b)
+    }
+}
+
+// Reduce the intersection fraction before multiplication. Never round an
+// off-grid crossing into a node, since that could change connectivity.
+fn crossing(a: Vertex, b: Vertex, x: Int, y: Int) -> Node
+{
+    let g = gcd(abs(x), abs(x - y));
+    let n = x / g;
+    let d = (x - y) / g;
+    if dx(a, b) % d != 0 || dy(a, b) % d != 0
+    {
+        NonIntegral()
+    }
+    else
+    {
+        Junction(Vertex(Vertex_x(a) + (dx(a, b) / d) * n, Vertex_y(a) + (dy(a, b) / d) * n))
+    }
+}
+
+fn middle(a: Vertex, b: Vertex, p: Vertex) -> Bool
+{
+    on(a, b, p) && !same(a, p) && !same(b, p)
+}
+
+fn node(a: Vertex, b: Vertex, c: Vertex, d: Vertex) -> Node
+{
+    if !valid(a) || !valid(b) || !valid(c) || !valid(d) || same(a, b) || same(c, d)
+    {
+        BadSegment()
+    }
+    else
+    {
+        if !touches(a, b, c, d)
+        {
+            Separate()
+        }
+        else
+        {
+            if turn(a, b, c) == 0 && turn(a, b, d) == 0
+                && (
+                middle(a, b, c) || middle(a, b, d) || middle(c, d, a) || middle(c, d, b)
+                    || (on(a, b, c) && on(a, b, d))
+            )
+            {
+                Overlap()
+            }
+            else
+            {
+                if on(a, b, c)
+                {
+                    Junction(c)
+                }
+                else
+                {
+                    if on(a, b, d)
+                    {
+                        Junction(d)
+                    }
+                    else
+                    {
+                        if on(c, d, a)
+                        {
+                            Junction(a)
+                        }
+                        else
+                        {
+                            if on(c, d, b)
+                            {
+                                Junction(b)
+                            }
+                            else
+                            {
+                                crossing(a, b, turn(c, d, a), turn(c, d, b))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn insert(a: Vertex, b: Vertex, p: Vertex) -> Arc
+{
+    let start = Arc_push(Arc_empty(), a);
+    Arc_push(
+        if same(a, p) || same(b, p)
+        {
+            start
+        }
+        else
+        {
+            Arc_push(start, p)
+        },
+        b
+    )
+}
+
+fn split(a: Vertex, b: Vertex, c: Vertex, d: Vertex) -> Split
+{
+    let result = node(a, b, c, d);
+    cases(
+        result,
+        Junction(p), Split(result, insert(a, b, p), insert(c, d, p)),
+        _, Split(result, insert(a, b, a), insert(c, d, c))
+    )
+}
+
+fn last(a: Arc) -> Vertex
+{
+    Arc_get(a, Arc_len(a) - 1)
+}
+
+fn copyArc(a: Arc, i: Int, step: Int, out: Arc) -> Arc
+{
+    if i < 0 || i >= Arc_len(a)
+    {
+        out
+    }
+    else
+    {
+        copyArc(a, i + step, step, Arc_push(out, Arc_get(a, i)))
+    }
+}
+
+fn failed(msg: Text) -> Chain
+{
+    Chain(Arc_empty(), msg)
+}
+
+fn join(a: Arc, forward: Bool, out: Arc) -> Chain
+{
+    let start = if forward
+    {
+        0
+    }
+    else
+    {
+        Arc_len(a) - 1
+    };
+    let step = if forward
+    {
+        1
+    }
+    else
+    {
+        -1
+    };
+    if Arc_len(a) < 2
+    {
+        failed("arc needs two endpoints")
+    }
+    else
+    {
+        if Arc_len(out) == 0
+        {
+            Chain(copyArc(a, start, step, out), "")
+        }
+        else
+        {
+            if same(last(out), Arc_get(a, start))
+            {
+                Chain(copyArc(a, start + step, step, out), "")
+            }
+            else
+            {
+                failed("disconnected arc endpoints")
+            }
+        }
+    }
+}
+
+fn append(arcs: Arcs, k: Int, out: Arc) -> Chain
+{
+    if k == 0 || k > Arcs_len(arcs) || k < 0 - Arcs_len(arcs)
+    {
+        failed("missing arc")
+    }
+    else
+    {
+        join(Arcs_get(arcs, abs(k) - 1), k > 0, out)
+    }
+}
+
+fn build(arcs: Arcs, keys: Ring, i: Int, out: Chain) -> Chain
+{
+    if Chain_error(out) != "" || i == Ring_len(keys)
+    {
+        out
+    }
+    else
+    {
+        build(arcs, keys, i + 1, append(arcs, Ring_get(keys, i), Chain_points(out)))
+    }
+}
+
+fn inRange(a: Arc, i: Int) -> Bool
+{
+    i == Arc_len(a) || (valid(Arc_get(a, i)) && inRange(a, i + 1))
+}
+
+fn intersects(a: Arc, i: Int, b: Arc, lo: Int, hi: Int) -> Bool
+{
+    let mid = lo + (hi - lo) / 2;
+    if lo >= hi
+    {
+        false
+    }
+    else
+    {
+        if hi - lo == 1
+        {
+            touches(Arc_get(a, i), Arc_get(a, i + 1), Arc_get(b, lo), Arc_get(b, lo + 1))
+        }
+        else
+        {
+            intersects(a, i, b, lo, mid) || intersects(a, i, b, mid, hi)
+        }
+    }
+}
+
+fn pairs(a: Arc, b: Arc, lo: Int, hi: Int, self: Bool) -> Bool
+{
+    let mid = lo + (hi - lo) / 2;
+    let start = if self
+    {
+        lo + 2
+    }
+    else
+    {
+        0
+    };
+    let end = if self && lo == 0
+    {
+        Arc_len(b) - 2
+    }
+    else
+    {
+        Arc_len(b) - 1
+    };
+    if hi - lo == 1
+    {
+        intersects(a, lo, b, start, end)
+    }
+    else
+    {
+        pairs(a, b, lo, mid, self) || pairs(a, b, mid, hi, self)
+    }
+}
+
+fn contacts(a: Arc, b: Arc) -> Bool
+{
+    pairs(a, b, 0, Arc_len(a) - 1, false)
+}
+
+fn folded(a: Arc, i: Int) -> Bool
+{
+    let p = Arc_get(a, i);
+    let q = Arc_get(a, i + 1);
+    let r = Arc_get(a,(i + 2) % (Arc_len(a) - 1));
+    same(p, q) || on(p, q, r) || on(q, r, p) || (i + 2 < Arc_len(a) && folded(a, i + 1))
+}
+
+fn close(a: Arc) -> Chain
+{
+    if Arc_len(a) < 4 || !same(last(a), Arc_get(a, 0))
+    {
+        failed("open or short ring")
+    }
+    else
+    {
+        if !inRange(a, 0)
+        {
+            failed("coordinate outside precision grid")
+        }
+        else
+        {
+            if folded(a, 0)
+            {
+                failed("duplicate or reversed edge")
+            }
+            else
+            {
+                if pairs(a, a, 0, Arc_len(a) - 1, true)
+                {
+                    failed("self-intersection")
+                }
+                else
+                {
+                    Chain(a, "")
+                }
+            }
+        }
+    }
+}
+
+fn polygonize(arcs: Arcs, keys: Ring) -> Chain
+{
+    let c = build(arcs, keys, 0, Chain(Arc_empty(), ""));
+    if Chain_error(c) != ""
+    {
+        c
+    }
+    else
+    {
+        close(Chain_points(c))
+    }
+}
+
+// A half-open ray counts a vertex once. An edge always owns its boundary.
+fn flips(a: Vertex, b: Vertex, p: Vertex) -> Bool
+{
+    ((Vertex_y(a) > Vertex_y(p)) != (Vertex_y(b) > Vertex_y(p)))
+        && ((turn(a, b, p) > 0) == (Vertex_y(b) > Vertex_y(a)))
+}
+
+fn ray(a: Arc, p: Vertex, i: Int, inside: Bool) -> Hit
+{
+    let u = Arc_get(a, i);
+    let v = Arc_get(a, i + 1);
+    let next = inside != flips(u, v, p);
+    if on(u, v, p)
+    {
+        Boundary()
+    }
+    else
+    {
+        if i + 2 == Arc_len(a)
+        {
+            if next
+            {
+                InFace()
+            }
+            else
+            {
+                OutOfFace()
+            }
+        }
+        else
+        {
+            ray(a, p, i + 1, next)
+        }
+    }
+}
+
+fn inside(a: Arc, p: Vertex) -> Bool
+{
+    cases(ray(a, p, 0, false), InFace(), true, _, false)
+}
+
+fn points(arcs: Arcs, r: Ring) -> Arc
+{
+    Chain_points(build(arcs, r, 0, Chain(Arc_empty(), "")))
+}
+
+fn outside(a: Arc, b: Arc) -> Bool
+{
+    !contacts(a, b) && !inside(a, Arc_get(b, 0)) && !inside(b, Arc_get(a, 0))
+}
+
+fn apart(arcs: Arcs, holes: Rings, i: Int, h: Arc) -> Bool
+{
+    i == 0 || (outside(h, points(arcs, Rings_get(holes, i - 1))) && apart(arcs, holes, i - 1, h))
+}
+
+fn verifyHole(arcs: Arcs, shell: Arc, holes: Rings, i: Int) -> Text
+{
+    let chain = polygonize(arcs, Rings_get(holes, i));
+    let h = Chain_points(chain);
+    if Chain_error(chain) != ""
+    {
+        Chain_error(chain)
+    }
+    else
+    {
+        if contacts(shell, h) || !inside(shell, Arc_get(h, 0))
+        {
+            "hole crosses or leaves shell"
+        }
+        else
+        {
+            if !apart(arcs, holes, i, h)
+            {
+                "overlapping or nested holes"
+            }
+            else
+            {
+                if i + 1 == Rings_len(holes)
+                {
+                    ""
+                }
+                else
+                {
+                    verifyHole(arcs, shell, holes, i + 1)
+                }
+            }
+        }
+    }
+}
+
+fn diagnose(arcs: Arcs, f: Face) -> Text
+{
+    let shell = polygonize(arcs, Face_shell(f));
+    if Chain_error(shell) != "" || Rings_len(Face_holes(f)) == 0
+    {
+        Chain_error(shell)
+    }
+    else
+    {
+        verifyHole(arcs, Chain_points(shell), Face_holes(f), 0)
+    }
+}
+
+fn exclude(arcs: Arcs, holes: Rings, i: Int, p: Vertex) -> Hit
+{
+    if i == Rings_len(holes)
+    {
+        InFace()
+    }
+    else
+    {
+        cases(
+            ray(points(arcs, Rings_get(holes, i)), p, 0, false),
+            OutOfFace(), exclude(arcs, holes, i + 1, p),
+            InFace(), OutOfFace(),
+            _, Boundary()
+        )
+    }
+}
+
+fn lookup(arcs: Arcs, f: Face, p: Vertex) -> Hit
+{
+    let hit = ray(points(arcs, Face_shell(f)), p, 0, false);
+    cases(hit, InFace(), exclude(arcs, Face_holes(f), 0, p), _, hit)
+}
+
+fn locate(arcs: Arcs, f: Face, p: Vertex) -> Hit
+{
+    let msg = diagnose(arcs, f);
+    if msg != ""
+    {
+        Invalid(msg)
+    }
+    else
+    {
+        if !valid(p)
+        {
+            Invalid("query outside precision grid")
+        }
+        else
+        {
+            lookup(arcs, f, p)
+        }
+    }
+}
+
+// A deterministic bounded search reports a miss for thin regions without
+// a candidate on the sampled lattice. It never returns a point in a hole.
+fn scan(arcs: Arcs, f: Face, a: Arc, i: Int, j: Int) -> Search
+{
+    let p = Arc_get(a, i);
+    let q = Arc_get(a, j);
+    let r = Arc_get(a, i + 1);
+    let center = Vertex(
+        (Vertex_x(p) + Vertex_x(q) + Vertex_x(r)) / 3,
+        (Vertex_y(p) + Vertex_y(q) + Vertex_y(r)) / 3
+    );
+    let candidate = Vertex(Vertex_x(p) + dx(p, q) / 2, Vertex_y(p) + dy(p, q) / 2);
+    if cases(lookup(arcs, f, candidate), InFace(), true, _, false)
+    {
+        Found(candidate)
+    }
+    else
+    {
+        if cases(lookup(arcs, f, center), InFace(), true, _, false)
+        {
+            Found(center)
+        }
+        else
+        {
+            if j + 2 < Arc_len(a)
+            {
+                scan(arcs, f, a, i, j + 1)
+            }
+            else
+            {
+                if i + 4 < Arc_len(a)
+                {
+                    scan(arcs, f, a, i + 1, i + 3)
+                }
+                else
+                {
+                    Miss()
+                }
+            }
+        }
+    }
+}
+
+fn interior(arcs: Arcs, f: Face) -> Search
+{
+    if diagnose(arcs, f) != ""
+    {
+        Miss()
+    }
+    else
+    {
+        scan(arcs, f, points(arcs, Face_shell(f)), 0, 2)
+    }
+}
+
+fn find(r: Ring, k: Int, i: Int) -> Int
+{
+    if i == Ring_len(r)
+    {
+        -1
+    }
+    else
+    {
+        if Ring_get(r, i) == k
+        {
+            i
+        }
+        else
+        {
+            find(r, k, i + 1)
+        }
+    }
+}
+
+fn has(r: Ring, k: Int) -> Bool
+{
+    find(r, k, 0) >= 0 || find(r, 0 - k, 0) >= 0
+}
+
+fn shared(a: Ring, b: Ring, i: Int) -> Bool
+{
+    i < Ring_len(a) && (has(b, Ring_get(a, i)) || shared(a, b, i + 1))
+}
+
+fn common(a: Rings, b: Rings, i: Int, j: Int) -> Bool
+{
+    if i == Rings_len(a)
+    {
+        false
+    }
+    else
+    {
+        if j == Rings_len(b)
+        {
+            common(a, b, i + 1, 0)
+        }
+        else
+        {
+            shared(Rings_get(a, i), Rings_get(b, j), 0) || common(a, b, i, j + 1)
+        }
+    }
+}
+
+fn boundaries(f: Face) -> Rings
+{
+    Rings_push(Face_holes(f), Face_shell(f))
+}
+
+fn adjacent(a: Face, b: Face) -> Bool
+{
+    common(boundaries(a), boundaries(b), 0, 0)
+}
+
+fn verify(arcs: Arcs, fs: Faces, i: Int) -> Text
+{
+    if i == Faces_len(fs)
+    {
+        ""
+    }
+    else
+    {
+        checkMore(arcs, fs, i, diagnose(arcs, Faces_get(fs, i)))
+    }
+}
+
+fn checkMore(arcs: Arcs, fs: Faces, i: Int, msg: Text) -> Text
+{
+    if msg != ""
+    {
+        msg
+    }
+    else
+    {
+        verify(arcs, fs, i + 1)
+    }
+}
+
+fn removable(a: Vertex, p: Vertex, b: Vertex, tolerance: Int) -> Bool
+{
+    let span = max(abs(dx(a, b)), abs(dy(a, b)));
+    let dot = dx(a, p) * dx(a, b) + dy(a, p) * dy(a, b);
+    dot > 0 && dot < dx(a, b) * dx(a, b) + dy(a, b) * dy(a, b)
+        && abs(turn(a, b, p)) <= tolerance * span
+}
+
+fn prune(a: Arc, i: Int, tolerance: Int, out: Arc) -> Arc
+{
+    let p = Arc_get(a, i);
+    if i + 1 == Arc_len(a)
+    {
+        Arc_push(out, p)
+    }
+    else
+    {
+        if removable(last(out), p, Arc_get(a, i + 1), tolerance)
+        {
+            prune(a, i + 1, tolerance, out)
+        }
+        else
+        {
+            prune(a, i + 1, tolerance, Arc_push(out, p))
+        }
+    }
+}
+
+fn replace(arcs: Arcs, k: Int, a: Arc, i: Int, out: Arcs) -> Arcs
+{
+    if i == Arcs_len(arcs)
+    {
+        out
+    }
+    else
+    {
+        replace(
+            arcs,
+            k,
+            a,
+            i + 1,
+            Arcs_push(
+                out,
+                if i == k
+                {
+                    a
+                }
+                else
+                {
+                    Arcs_get(arcs, i)
+                }
+            )
+        )
+    }
+}
+
+fn commit(m: Mesh, arcs: Arcs) -> Update
+{
+    let msg = verify(arcs, Mesh_faces(m), 0);
+    if msg == ""
+    {
+        Update(with_Mesh_arcs(m, arcs), "")
+    }
+    else
+    {
+        Update(m, msg)
+    }
+}
+
+fn edit(m: Mesh, k: Int, a: Arc, tolerance: Int) -> Update
+{
+    if Arc_len(a) < 2 || !inRange(a, 0)
+    {
+        Update(m, "invalid arc")
+    }
+    else
+    {
+        commit(
+            m,
+            replace(
+                Mesh_arcs(m),
+                k,
+                prune(a, 1, tolerance, Arc_push(Arc_empty(), Arc_get(a, 0))),
+                0,
+                Arcs_empty()
+            )
+        )
+    }
+}
+// One arc replacement updates every forward and reverse reference together.
+// An invalid face rejects the whole edit, returning the original mesh.
+fn simplify(m: Mesh, key: Int, tolerance: Int) -> Update
+{
+    let msg = verify(Mesh_arcs(m), Mesh_faces(m), 0);
+    if msg != ""
+    {
+        Update(m, msg)
+    }
+    else
+    {
+        if key <= 0 || key > Arcs_len(Mesh_arcs(m)) || tolerance < 0 || !bounded(tolerance)
+        {
+            Update(m, "invalid key or tolerance")
+        }
+        else
+        {
+            edit(m, key - 1, Arcs_get(Mesh_arcs(m), key - 1), tolerance)
+        }
+    }
+}
+
+fn checked(arcs: Arcs, a: Face, candidate: Face) -> Overlay
+{
+    let msg = diagnose(arcs, candidate);
+    if msg == ""
+    {
+        Overlay(candidate, "")
+    }
+    else
+    {
+        Overlay(a, msg)
+    }
+}
+// Difference is exact for a single, strictly interior cutter that is
+// disjoint from all existing holes. Other arrangements return diagnostics.
+fn difference(arcs: Arcs, a: Face, b: Face) -> Overlay
+{
+    if Rings_len(Face_holes(b)) > 0
+    {
+        Overlay(a, "cutter has holes")
+    }
+    else
+    {
+        checked(arcs, a, with_Face_holes(a, Rings_push(Face_holes(a), Face_shell(b))))
+    }
+}
+
+fn walk(r: Ring, start: Int, n: Int, out: Ring) -> Ring
+{
+    if n == Ring_len(r)
+    {
+        out
+    }
+    else
+    {
+        walk(r, start, n + 1, Ring_push(out, Ring_get(r,(start + n) % Ring_len(r))))
+    }
+}
+
+fn combine(a: Rings, b: Rings, i: Int) -> Rings
+{
+    if i == Rings_len(b)
+    {
+        a
+    }
+    else
+    {
+        combine(Rings_push(a, Rings_get(b, i)), b, i + 1)
+    }
+}
+
+fn splice(arcs: Arcs, a: Face, b: Face, i: Int, j: Int) -> Overlay
+{
+    let first = walk(Face_shell(a), i, 1, Ring_empty());
+    let shell = walk(Face_shell(b), j, 1, first);
+    let holes = combine(Face_holes(a), Face_holes(b), 0);
+    checked(arcs, a, Face(Face_id(a), Face_part(a), shell, holes))
+}
+
+fn seam(arcs: Arcs, a: Face, b: Face, i: Int) -> Overlay
+{
+    let j = find(Face_shell(b), 0 - Ring_get(Face_shell(a), i), 0);
+    if j >= 0
+    {
+        splice(arcs, a, b, i, j)
+    }
+    else
+    {
+        if i + 1 == Ring_len(Face_shell(a))
+        {
+            Overlay(a, "no opposite shared arc")
+        }
+        else
+        {
+            seam(arcs, a, b, i + 1)
+        }
+    }
+}
+// The lexicographically first vertex of a simple ring is convex.
+fn winding(a: Arc, i: Int, k: Int) -> Int
+{
+    let p = Arc_get(a, i);
+    let q = Arc_get(a, k);
+    let prev = if k == 0
+    {
+        Arc_len(a) - 2
+    }
+    else
+    {
+        k - 1
+    };
+    let before = Vertex_x(p) < Vertex_x(q)
+        || (Vertex_x(p) == Vertex_x(q) && Vertex_y(p) < Vertex_y(q));
+    if i + 1 == Arc_len(a)
+    {
+        turn(Arc_get(a, prev), q, Arc_get(a, k + 1))
+    }
+    else
+    {
+        winding(
+            a,
+            i + 1,
+            if before
+            {
+                i
+            }
+            else
+            {
+                k
+            }
+        )
+    }
+}
+
+fn reversed(arcs: Arcs, a: Face, b: Face) -> Bool
+{
+    opposite(winding(points(arcs, Face_shell(a)), 1, 0), winding(points(arcs, Face_shell(b)), 1, 0))
+}
+// Dissolve a single opposite seam between adjacent parts of a planar
+// subdivision. The left operand supplies the resulting feature and part ID.
+fn union(arcs: Arcs, a: Face, b: Face) -> Overlay
+{
+    if diagnose(arcs, a) != "" || diagnose(arcs, b) != ""
+    {
+        Overlay(a, "invalid operand")
+    }
+    else
+    {
+        if reversed(arcs, a, b)
+        {
+            Overlay(a, "inconsistent shell orientation")
+        }
+        else
+        {
+            seam(arcs, a, b, 0)
+        }
+    }
+}

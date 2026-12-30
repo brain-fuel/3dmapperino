@@ -1,0 +1,93 @@
+module AtlasLogicTests
+import atlas (Atlas, Camera, Position, Road, Selection, Action, Layer, initial, update)
+import AtlasSearch (Terms, PlacesIndex, Hits, search, roadMatch, preparePlace)
+import AtlasGazetteer (Anchor, Source, Sources, Gazetteer, Entries, Entry, stripOrdinal, prepare, searchable, asJson)
+import AtlasLayout (Label, Labels, Layout, begin, ProjectedPlace, place, region, regionCount, regionVisible, layoutWidth)
+import AtlasTerritory (territory, areaNotice)
+import AtlasControls (Timeline, Keys, Reaction, Hit, start, timeline, flight, siteHit, click, wheel, keyDown, roadYear)
+import AtlasPaint (Stroke, RoadPass, BorderPass, chooseRoad, roadPass, borderPass, compare)
+import AtlasTiles (Tiles, Tile, Refinement, Requests, filename, plan, preferred, weight)
+export main
+
+fn gazetteer() -> Gazetteer {
+    let none = Terms_empty();
+    let point = Coordinate(Position(-1000500,35500000000));
+    let a = Source("jerusalem","Jerusalem",none,point,Terms_push(none,"1CH.11.4"));
+    let b = Source("other","Aby 12",Terms_push(none,"Zebra"),point,none);
+    let c = Source("absent","Unknown",none,Unlocated(),none);
+    let d = Source("other-2","Abc",none,point,none);
+    prepare(Sources_push(Sources_push(Sources_push(Sources_push(Sources_empty(),b),c),a),d))
+}
+fn ingest() -> Bool {
+    let g = gazetteer();
+    let s = Gazetteer_secondary(g);
+    let index = searchable(g,true);
+    Entries_len(s) == 2 && Entry_id(Entries_get(s,0)) == "other" &&
+        Entry_name(Entries_get(s,0)) == "Aby" && stripOrdinal("Ab 12c") == "Ab 12c" &&
+        Hits_get(search(index,"zE-br A"),0) == "other" &&
+        Hits_get(search(index,"Solomon’s Temple"),0) == "jerusalem" &&
+        Hits_len(search(index,"")) == 1 && Hits_len(search(index,"Unknown")) == 0 &&
+        asJson(Gazetteer_major(g)) == "[[\"jerusalem\",\"Jerusalem\",-0.001001,35.5,0,1,\"1CH.11.4\",[]]]"
+}
+fn ranking() -> Bool {
+    let a = preparePlace("a","Go west",Terms_empty());
+    let b = preparePlace("b","Western",Terms_empty());
+    let c = preparePlace("c","West",Terms_empty());
+    let hits = search(PlacesIndex_push(PlacesIndex_push(PlacesIndex_push(PlacesIndex_empty(),a),b),c),"west");
+    Hits_get(hits,0) == "c" && Hits_get(hits,1) == "b" && Hits_get(hits,2) == "a" &&
+        roadMatch(ViaMaris(),"  way OF the sea ") && !roadMatch(International(),"") &&
+        roadMatch(Regional(),"regional") && !roadMatch(ViaMaris(),"wayofthe")
+}
+fn regionAt(x: Int,y: Int) -> Text { if y > 300000 { "judah" } else { "" } }
+fn labelRules() -> Bool {
+    let m = initial();
+    let first = place(begin(m,400,750),m,ProjectedPlace("jerusalem","Jerusalem",0,250000,300000));
+    let busy = place(first,m,ProjectedPlace("tyre","Tyre",1,250000,300000));
+    let final = territory(busy,m,"judah",250000,300000,7,regionAt);
+    let labels = Layout_labels(final);
+    Labels_len(labels) == 2 && Label_style(Labels_get(labels,0)) == "place major west site chosen" &&
+        Label_icon(Labels_get(labels,0)) == "temple" && Label_y(Labels_get(labels,1)) == 340000 &&
+        Label_style(Labels_get(labels,1)) == "region territory kingdom" && regionCount() == 22 &&
+        !regionVisible(m,region(4)) && regionVisible(m,region(0)) && layoutWidth("π🌊") == 3
+}
+fn buttons() -> Bool {
+    let m = start(400,700,-948,false);
+    let a = Camera(Position(0,179000000000),0);
+    let b = Camera(Position(1000000000,-179000000000),2000000000);
+    let half = flight(a,b,325,650);
+    let esc = keyDown(m,Keys(false,false,true,true,true,true),"Escape");
+    let hit = Hit(false,1,true,Position(0,0),"rome",true,Way(Regional()),"judah");
+    let mark = click(update(m,MeasureDistance()),hit);
+    Position_latitude(Camera_center(Atlas_camera(m))) == 31750000000 &&
+        Timeline_label(timeline(m)) == "948 BC" && Timeline_caption(timeline(update(m,Compare(5)))) == "vs 853 BC" &&
+        Timeline_label(timeline(roadYear(m))) == "AD 30" && areaNotice("moab",5) == "Moab · 853 BC · Approximate region" &&
+        Position_longitude(Camera_center(half)) == -180000000000 && Camera_zoom(half) == 1000000000 &&
+        siteHit(m,true,47999,0) && !siteHit(m,true,48000,0) && wheel(-50000,0,false) == 175000000 &&
+        cases(esc,CloseSearch(),true,_,false) && cases(mark,Apply(Mark(_)),true,_,false) &&
+        cases(click(m,hit),Pick(id),id == "rome",_,false)
+}
+fn layers() -> Bool {
+    let m = update(initial(),Trace(Regional()));
+    let region = RoadPass_line(roadPass(m,Regional()));
+    let border = borderPass("judah",true,2000000);
+    cases(chooseRoad(m,true,true,true),Way(ViaMaris()),true,_,false) &&
+        cases(chooseRoad(initial(),false,false,true),Nothing(),true,_,false) &&
+        Stroke_width(region) == 3800 && Stroke_dash(region) == 2 &&
+        Stroke_opacity(RoadPass_line(roadPass(m,ViaMaris()))) == 380 &&
+        Stroke_width(BorderPass_line(border)) == 1350 && !compare(m,false) && compare(update(m,Compare(0)),false)
+}
+fn tiles() -> Bool {
+    let missing = Tile(-1,true,true,false);
+    let all = Tiles_push(Tiles_push(Tiles_push(Tiles_push(Tiles_empty(),missing),missing),missing),missing);
+    let startup = plan(all,5560000000,true);
+    let idle = Refinement_idle(startup);
+    weight(3650000000,2) == 0 && weight(3650000001,2) > 0 &&
+        Refinement_primary(startup) == 2 && !Refinement_ready(startup) &&
+        Requests_len(Refinement_preview(startup)) == 1 && Requests_len(idle) == 3 &&
+        filename(Requests_get(idle,0)) == "/maps/land-height.png" && filename(Requests_get(idle,1)) == "/maps/land.webp" &&
+        !preferred(1,0) && preferred(0,1)
+}
+fn main() -> Int {
+    if !ingest() { 1 } else { if !ranking() { 2 } else { if !labelRules() { 3 }
+    else { if !buttons() { 4 } else { if !layers() { 5 } else { if !tiles() { 6 } else { 42 } } } } } }
+}

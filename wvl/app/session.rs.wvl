@@ -1,0 +1,54 @@
+module Session
+
+import DOM (
+    find,
+    setInt,
+    getInt,
+    setAttr,
+    attr,
+    width,
+    height
+)
+import Browser (
+    roundInt
+)
+
+export
+    get,
+    put,
+    field,
+    remember,
+    sizeX,
+    sizeY
+
+// Ephemeral input and presentation flags owned by this mount.
+// All map data and camera transitions belong to BibleAtlas.Model.
+fn put(k: Text, n: Int) -> Bool
+{
+    setInt(find("app"), text_concat("data-", k), n)
+}
+
+fn get(k: Text) -> Int
+{
+    getInt(find("app"), text_concat("data-", k), 0)
+}
+
+fn field(k: Text) -> Text
+{
+    attr(find("app"), text_concat("data-", k))
+}
+
+fn remember(k: Text, v: Text) -> Bool
+{
+    setAttr(find("app"), text_concat("data-", k), v)
+}
+
+fn sizeX() -> Int
+{
+    roundInt(width(find("map")))
+}
+
+fn sizeY() -> Int
+{
+    roundInt(height(find("map")))
+}

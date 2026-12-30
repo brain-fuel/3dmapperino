@@ -1,0 +1,119 @@
+module SiteCamera
+import Browser (Float64, f, pi, add, sub, mul, div, lt, le, atan2, acos, pow, sqrt, cos, sin)
+export Point3, Pose, Lens, Camera, Action, reset, resize, eye, control, orbit, pan, zoom, zoomAt, wheel, project, Screen, deviceScale
+
+// Orbit around a world-space target with a fixed radius. Angles use
+// radians from +Z about Y (azimuth) and down from +Y (polar).
+struct Point3 { x: Float64, y: Float64, z: Float64 }
+struct Pose { target: Point3, radius: Float64, azimuth: Float64, polar: Float64, zoom: Float64 }
+struct Lens { width: Int, height: Int, left: Float64, right: Float64, top: Float64, bottom: Float64, near: Float64, far: Float64 }
+struct Camera { pose: Pose, lens: Lens }
+struct Screen { x: Float64, y: Float64, depth: Float64 }
+enum Action { Home, Resize(width: Int, height: Int), Rotate(dx: Float64, dy: Float64), Slide(dx: Float64, dy: Float64), Zoom(factor: Float64), Pinch(factor: Float64, x: Float64, y: Float64), Wheel(delta: Float64, x: Float64, y: Float64) }
+
+fn ratio(a: Int, b: Int) -> Float64 { div(f(a), f(b)) }
+fn square(x: Float64) -> Float64 { mul(x,x) }
+fn clamp(x: Float64, lo: Float64, hi: Float64) -> Float64 {
+    if lt(x,lo) { lo } else { if lt(hi,x) { hi } else { x } }
+}
+fn deviceScale(dpr: Float64) -> Float64 { if lt(dpr,f(2)) { dpr } else { f(2) } }
+
+fn reset(site: Int) -> Pose requires { site >= 0 && site < 3 } {
+    let x = f(if site == 0 { 190 } else { 146 });
+    let z = f(if site == 0 { 106 } else { 155 });
+    let y = f(if site == 0 { 97 } else { 162 });
+    let r = sqrt(add(add(square(x),square(y)),square(z)));
+    let target = Point3(f(0),f(if site == 0 { 9 } else { 1 }),f(0));
+    Pose(target,r,atan2(x,z),acos(div(y,r)),f(1))
+}
+
+fn resize(site: Int, w: Int, h: Int) -> Lens requires { site >= 0 && site < 3 && w > 0 && h > 0 } {
+    let kx = ratio(if site == 2 { 99 } else { 151 },w);
+    let ky = ratio(if site == 2 { 85 } else { 114 },h);
+    let k = if lt(kx,ky) { ky } else { kx };
+    let x = div(mul(f(w),k),f(2));
+    let y = mul(f(h),k);
+    let offset = if w < 700 { ratio(-7,100) } else { f(0) };
+    let top = mul(y,add(ratio(1,2),offset));
+    let bottom = mul(y,add(ratio(-1,2),offset));
+    Lens(w,h,sub(f(0),x),x,top,bottom,ratio(1,10),f(800))
+}
+
+fn move(a: Point3, b: Point3, k: Float64) -> Point3 {
+    Point3(add(Point3_x(a),mul(k,Point3_x(b))),add(Point3_y(a),mul(k,Point3_y(b))),add(Point3_z(a),mul(k,Point3_z(b))))
+}
+fn dot(a: Point3, b: Point3) -> Float64 {
+    add(add(mul(Point3_x(a),Point3_x(b)),mul(Point3_y(a),Point3_y(b))),mul(Point3_z(a),Point3_z(b)))
+}
+fn right(p: Pose) -> Point3 {
+    Point3(cos(Pose_azimuth(p)),f(0),mul(f(-1),sin(Pose_azimuth(p))))
+}
+fn up(p: Pose) -> Point3 {
+    let k = mul(f(-1),cos(Pose_polar(p)));
+    Point3(mul(k,sin(Pose_azimuth(p))),sin(Pose_polar(p)),mul(k,cos(Pose_azimuth(p))))
+}
+fn normal(p: Pose) -> Point3 {
+    let s = sin(Pose_polar(p));
+    Point3(mul(s,sin(Pose_azimuth(p))),cos(Pose_polar(p)),mul(s,cos(Pose_azimuth(p))))
+}
+fn eye(p: Pose) -> Point3 { move(Pose_target(p),normal(p),Pose_radius(p)) }
+
+fn orbit(p: Pose, lens: Lens, dx: Float64, dy: Float64) -> Pose {
+    let turn = mul(f(2),pi());
+    let h = f(Lens_height(lens));
+    let a = sub(Pose_azimuth(p),div(mul(turn,dx),h));
+    let b = sub(Pose_polar(p),div(mul(turn,dy),h));
+    let polar = clamp(b,ratio(1,1000000),mul(pi(),ratio(488,1000)));
+    with_Pose_polar(with_Pose_azimuth(p,a),polar)
+}
+
+fn shift(p: Pose, x: Float64, y: Float64) -> Pose {
+    let a = move(Pose_target(p),right(p),x);
+    with_Pose_target(p,move(a,up(p),y))
+}
+fn spanX(l: Lens) -> Float64 { sub(Lens_right(l),Lens_left(l)) }
+fn spanY(l: Lens) -> Float64 { sub(Lens_top(l),Lens_bottom(l)) }
+fn pan(p: Pose, lens: Lens, dx: Float64, dy: Float64) -> Pose {
+    let x = div(mul(dx,spanX(lens)),mul(f(Lens_width(lens)),Pose_zoom(p)));
+    let y = div(mul(dy,spanY(lens)),mul(f(Lens_height(lens)),Pose_zoom(p)));
+    shift(p,sub(f(0),x),y)
+}
+fn zoom(p: Pose, factor: Float64) -> Pose {
+    with_Pose_zoom(p,clamp(mul(factor,Pose_zoom(p)),ratio(55,100),f(10)))
+}
+
+// Zoom about a pixel by moving the target along the image plane. The
+// off-center part of the frustum is fixed in world units across the zoom.
+fn zoomAt(p: Pose, l: Lens, factor: Float64, x: Float64, y: Float64) -> Pose {
+    let q = zoom(p,factor);
+    let k = sub(div(f(1),Pose_zoom(p)),div(f(1),Pose_zoom(q)));
+    let u = sub(div(x,f(Lens_width(l))),ratio(1,2));
+    let v = sub(ratio(1,2),div(y,f(Lens_height(l))));
+    shift(q,mul(k,mul(u,spanX(l))),mul(k,mul(v,spanY(l))))
+}
+fn wheel(p: Pose, l: Lens, delta: Float64, x: Float64, y: Float64) -> Pose {
+    zoomAt(p,l,pow(ratio(95,100),mul(delta,ratio(1,100))),x,y)
+}
+
+fn project(p: Pose, l: Lens, point: Point3) -> Screen {
+    let d = move(point,Pose_target(p),f(-1));
+    let cx = div(add(Lens_left(l),Lens_right(l)),f(2));
+    let cy = div(add(Lens_top(l),Lens_bottom(l)),f(2));
+    let u = div(mul(Pose_zoom(p),sub(dot(d,right(p)),cx)),spanX(l));
+    let v = div(mul(Pose_zoom(p),sub(dot(d,up(p)),cy)),spanY(l));
+    let depth = sub(Pose_radius(p),dot(d,normal(p)));
+    Screen(mul(f(Lens_width(l)),add(ratio(1,2),u)),mul(f(Lens_height(l)),sub(ratio(1,2),v)),depth)
+}
+
+fn control(site: Int, c: Camera, action: Action) -> Camera {
+    let p = Camera_pose(c);
+    let l = Camera_lens(c);
+    cases(action,
+        Home(), Camera(reset(site),l),
+        Resize(w,h), Camera(p,resize(site,w,h)),
+        Rotate(dx,dy), Camera(orbit(p,l,dx,dy),l),
+        Slide(sx,sy), Camera(pan(p,l,sx,sy),l),
+        Zoom(k), Camera(zoom(p,k),l),
+        Pinch(factor,px,py), Camera(zoomAt(p,l,factor,px,py),l),
+        Wheel(delta,x,y), Camera(wheel(p,l,delta,x,y),l))
+}

@@ -1,0 +1,218 @@
+module AtlasChecks
+
+import Browser (
+    Float64,
+    F64Buffer,
+    f,
+    pi,
+    sub,
+    mul,
+    div,
+    lt,
+    f64New,
+    f64Len,
+    f64Get,
+    f64Set,
+    u8New,
+    u8Set,
+    u8Len
+)
+import AtlasGeo (
+    Point,
+    Pixel,
+    Size,
+    View,
+    Frame,
+    Projection,
+    Location,
+    earthKm,
+    view,
+    frame,
+    distance,
+    arc,
+    project,
+    unproject,
+    zoomAt,
+    pan
+)
+import AtlasPaths (
+    Batch,
+    index,
+    packLine,
+    pathFor,
+    visible
+)
+import AtlasRaster (
+    Extent,
+    Grid,
+    Reading,
+    Range,
+    sample,
+    field,
+    overlay,
+    heights,
+    rangeAlong
+)
+
+export
+    main,
+    roundTrips,
+    navigation,
+    greatCircles,
+    paths,
+    elevation
+
+fn close(a: Float64, b: Float64) -> Bool
+{
+    let d = sub(a, b);
+    lt(mul(d, d), div(f(1), f(100000000000000)))
+}
+
+fn samePixel(px: Pixel, py: Pixel) -> Bool
+{
+    close(Pixel_x(px), Pixel_x(py)) && close(Pixel_y(px), Pixel_y(py))
+}
+
+fn roundTrip(basis: Frame, pixel: Pixel) -> Bool
+{
+    cases(
+        unproject(basis, pixel),
+        Outside(), false,
+        Located(p), cases(project(basis, p), Hidden(), false, Shown(q), samePixel(q, pixel))
+    )
+}
+
+fn roundTrips() -> Bool
+{
+    let size = Size(f(1280), f(720));
+    let polar = frame(View(Point(f(89), f(179)), f(2)), size);
+    let globe = frame(View(Point(f(27), f(35)), f(0)), size);
+    let outside = cases(unproject(globe, Pixel(f(0), f(0))), Outside(), true, Located(_), false);
+    let behind = cases(project(globe, Point(f(-27), f(215))), Hidden(), true, Shown(_), false);
+    outside && behind && roundTrip(polar, Pixel(f(710), f(250))) && roundTrip(
+        globe,
+        Pixel(f(540), f(432))
+    )
+}
+
+fn navigation() -> Bool
+{
+    let size = Size(f(1280), f(720));
+    let camera = View(Point(f(27), f(35)), f(0));
+    let anchor = Pixel(f(530), f(289));
+    let next = zoomAt(camera, size, anchor, div(f(12), f(10)));
+    let a = unproject(frame(camera, size), anchor);
+    let b = unproject(frame(next, size), anchor);
+    let fixed = cases(
+        a,
+        Outside(), false,
+        Located(p), cases(b, Outside(), false, Located(q), close(distance(p, q), f(0)))
+    );
+    let bound = view(View(Point(f(92), f(540)), f(-1)));
+    let shifted = View_center(pan(camera, size, f(12), f(14)));
+    fixed && close(Point_lon(View_center(bound)), f(-180)) && close(
+        Point_lat(View_center(bound)),
+        div(f(8999), f(100))
+    ) && close(View_zoom(bound), f(0)) && lt(Point_lon(shifted), f(35)) && lt(
+        f(27),
+        Point_lat(shifted)
+    )
+}
+
+fn greatCircles() -> Bool
+{
+    let a = Point(f(0), f(179));
+    let b = Point(f(0), f(-179));
+    let c = Point(f(0), f(-1));
+    let path = arc(a, b, 128);
+    let opposite = arc(a, c, 64);
+    close(distance(a, b), div(mul(pi(), earthKm()), f(90))) && close(
+        distance(a, c),
+        mul(pi(), earthKm())
+    ) && f64Len(path) == 258 && f64Len(arc(a, a, 64)) == 4 && f64Len(opposite) == 130 && close(
+        f64Get(opposite, 64),
+        f(-91)
+    ) && close(f64Get(path, 256), f(-179))
+}
+
+fn paths() -> Bool
+{
+    let grid = f64New(6);
+    let away = f64Set(grid, 2, f(180));
+    let basis = frame(View(Point(f(0), f(0)), f(0)), Size(f(640), f(360)));
+    let xyz = packLine(grid, 1);
+    let rows = visible(basis, index(grid), f64New(9));
+    let open = pathFor(basis, xyz, false);
+    let ring = pathFor(basis, xyz, true);
+    Batch_count(rows) == 2 && close(f64Get(Batch_data(rows), 3), f(2)) && Batch_count(open) == 2 &&
+        close(f64Get(Batch_data(open), 3), f(0)) && Batch_count(ring) == 3 && close(
+        f64Get(Batch_data(ring), 3),
+        f(1)
+    ) && close(f64Get(Batch_data(ring), 6), f(2))
+}
+
+fn background(p: Point) -> Reading
+{
+    Metres(42)
+}
+
+fn elevation() -> Bool
+{
+    let rgba = u8New(16);
+    let north = u8Set(rgba, 0, 50);
+    let south = u8Set(rgba, 8, 10);
+    let east = u8Set(rgba, 12, 75);
+    let g = heights(Extent(f(0), f(0), f(1), f(1)), 2, 2, rgba);
+    let changed = u8Set(rgba, 0, 0);
+    let layer = overlay(field(g), background);
+    let sea = cases(layer(Point(f(1), f(-1))), NoData(), false, Metres(z), z == 0);
+    let gap = cases(layer(Point(f(1), f(1))), NoData(), false, Metres(z), z == 42);
+    let edge = cases(sample(g, Point(f(0), f(180))), NoData(), true, Metres(_), false);
+    let route = arc(Point(f(-1), f(-1)), Point(f(-1), f(1)), 128);
+    let span = cases(
+        rangeAlong(route, layer),
+        Empty(), false,
+        Span(low, high, count), low == -400 && high == 250 && count == 129
+    );
+    u8Len(Grid_data(g)) == 4 && sea && gap && edge && span
+}
+
+fn main() -> Int
+{
+    if !roundTrips()
+    {
+        1
+    }
+    else
+    {
+        if !navigation()
+        {
+            2
+        }
+        else
+        {
+            if !greatCircles()
+            {
+                3
+            }
+            else
+            {
+                if !paths()
+                {
+                    4
+                }
+                else
+                {
+                    if !elevation()
+                    {
+                        5
+                    }
+                    else
+                    {
+                        42
+                    }
+                }
+            }
+        }
+    }
+}

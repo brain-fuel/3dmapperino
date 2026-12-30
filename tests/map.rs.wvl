@@ -1,0 +1,179 @@
+module AtlasMapChecks
+
+import Browser (
+    f,
+    lt
+)
+import atlas (
+    Atlas,
+    Camera,
+    Position,
+    Action,
+    Layer,
+    Selection,
+    Road
+)
+import AtlasGeo (
+    Point,
+    Pixel
+)
+import AtlasPaths (
+    Batch
+)
+import AtlasRaster (
+    Reading,
+    Range,
+    Extent
+)
+import AtlasMap (
+    MapModel,
+    openMap,
+    selected,
+    query
+)
+import AtlasSearch (
+    Terms,
+    Hits
+)
+import AtlasGazetteer (
+    Entry,
+    Entries
+)
+import AtlasControls (
+    Keys,
+    Timeline
+)
+import AtlasInteraction (
+    Event,
+    Response,
+    Command,
+    react,
+    animate
+)
+import AtlasOverlay (
+    Overlay,
+    Scale,
+    Readout,
+    Areas,
+    plain,
+    draw,
+    noArea
+)
+import AtlasLayout (
+    Label,
+    Labels
+)
+import AtlasCoverage (
+    Level,
+    Levels,
+    requests
+)
+import AtlasTiles (
+    Refinement
+)
+
+export
+    checkMap
+
+fn sample() -> MapModel
+{
+    let a = Entry("jerusalem", "Jerusalem", 31776679, 35234156, 0, 769, "1CH.11.4", Terms_empty());
+    let b = Entry("megiddo", "Megiddo", 32584000, 35185000, 1, 10, "", Terms_empty());
+    openMap(1280, 720, -853, false, Entries_push(Entries_push(Entries_empty(), a), b), true)
+}
+
+fn change(m: MapModel, e: Event) -> MapModel
+{
+    Response_model(react(m, e))
+}
+
+fn marked(m: MapModel, x: Int) -> MapModel
+{
+    change(m, Tap(Pixel(f(x), f(360)), 1, false, "", false, Nothing(), ""))
+}
+
+fn sea(p: Point) -> Reading
+{
+    Metres(-30)
+}
+
+fn incomplete(p: Point) -> Reading
+{
+    if lt(Point_lon(p), f(35))
+    {
+        NoData()
+    }
+    else
+    {
+        Metres(0)
+    }
+}
+
+fn measuring(m: MapModel) -> Bool
+{
+    let keys = Keys(false, false, false, false, false, false);
+    let mode = change(m, Key(keys, "m"));
+    let first = marked(mode, 500);
+    let pair = marked(first, 800);
+    let contours = change(pair, ActionEvent(Toggle(Contours())));
+    let a = Overlay_readout(draw(contours, Areas_empty(), noArea, true, sea));
+    let b = Overlay_readout(draw(contours, Areas_empty(), noArea, true, incomplete));
+    cases(Overlay_readout(plain(mode)), ChooseFirst(), true, _, false) && cases(
+        Overlay_readout(plain(first)),
+        ChooseSecond(_), true,
+        _, false
+    ) && cases(
+        a,
+        Distance(km, mi, _, _, line, Span(low, high, count)), lt(mi, km) && low == -30 && high == -
+            30 && count == 129 && Batch_count(line) == 129,
+        _, false
+    ) && cases(b, Distance(_, _, _, _, _, Empty()), true, _, false) && cases(
+        Overlay_readout(plain(change(pair, Key(keys, "Escape")))),
+        Off(), true,
+        _, false
+    )
+}
+
+fn finish(r: Response) -> MapModel
+{
+    let m = Response_model(r);
+    cases(Response_command(r), Fly(cam, ms), animate(m, cam, ms, ms), _, m)
+}
+
+fn gestures(m: MapModel) -> Bool
+{
+    let chosen = finish(react(m, Choose("megiddo")));
+    let center = Pixel(f(640), f(360));
+    let opened = change(chosen, Twice(center, "megiddo"));
+    let zoomed = change(m, Wheel(center, -100000, 0, false));
+    let moved = change(zoomed, Gesture(center, f(20), f(0), f(0)));
+    let compact = change(m, Resize(400, 700));
+    let road = change(m, SelectWay(Way(Regional())));
+    let coast = finish(react(road, RoadDate()));
+    selected(chosen) == 1 && Atlas_open(MapModel_state(opened)) && !Atlas_open(MapModel_state(m)) &&
+        Camera_zoom(Atlas_camera(MapModel_state(zoomed))) == 5910000000 && Position_longitude(
+        Camera_center(Atlas_camera(MapModel_state(moved)))
+    ) < 35040000000 && Position_latitude(Camera_center(Atlas_camera(MapModel_state(compact)))) ==
+        31750000000 && Timeline_label(Overlay_time(plain(coast))) == "AD 30"
+}
+
+fn tiles(m: MapModel) -> Bool
+{
+    let layer = Level(Extent(f(0), f(0), f(1), f(1)), -1, false);
+    let pair = Levels_push(Levels_push(Levels_empty(), layer), layer);
+    let levels = Levels_push(Levels_push(pair, layer), layer);
+    Refinement_primary(requests(m, levels)) == 2 && Refinement_primary(
+        requests(finish(react(m, Mode(true))), levels)
+    ) == 0
+}
+
+fn checkMap() -> Bool
+{
+    let m = sample();
+    let labels = Overlay_labels(plain(m));
+    Labels_len(labels) > 0 && Label_key(Labels_get(labels, 0)) == "jerusalem" && Hits_get(
+        query(m, "gate"),
+        0
+    ) == "megiddo" && Scale_metres(Overlay_scale(plain(m))) > 0 && gestures(m) && measuring(m) &&
+        tiles(m)
+}

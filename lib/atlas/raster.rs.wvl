@@ -1,0 +1,250 @@
+module AtlasRaster
+
+import Browser (
+    Float64,
+    F64Buffer,
+    U8Buffer,
+    f,
+    pi,
+    sub,
+    mul,
+    div,
+    add,
+    lt,
+    le,
+    tan,
+    asinh,
+    floorInt,
+    f64Get,
+    f64Len,
+    u8New,
+    u8Len,
+    u8Set,
+    u8Get
+)
+import AtlasGeo (
+    Point,
+    Pixel,
+    rad
+)
+
+export
+    Extent,
+    Grid,
+    Reading,
+    Field,
+    Range,
+    uv,
+    heights,
+    packedGrid,
+    sample,
+    field,
+    overlay,
+    rangeAlong
+
+struct Extent
+{
+    left: Float64,
+    top: Float64,
+    width: Float64,
+    height: Float64
+}
+
+struct Grid
+{
+    extent: Extent,
+    width: Int,
+    height: Int,
+    data: U8Buffer
+}
+
+enum Reading
+{
+    NoData,
+    Metres(value: Int)
+}
+
+type Field = fn(Point) -> Reading
+
+enum Range
+{
+    Empty,
+    Span(low: Int, high: Int, count: Int)
+}
+
+// Fractional Web Mercator tile coordinates. Right and bottom edges are open.
+fn uv(area: Extent, p: Point) -> Pixel
+{
+    let half = div(f(1), f(2));
+    let x = add(div(Point_lon(p), f(360)), half);
+    let y = sub(half, div(asinh(tan(mul(Point_lat(p), rad()))), mul(f(2), pi())));
+    Pixel(
+        div(sub(x, Extent_left(area)), Extent_width(area)),
+        div(sub(y, Extent_top(area)), Extent_height(area))
+    )
+}
+
+fn red(src: U8Buffer, out: U8Buffer, lo: Int, hi: Int) -> Unit
+{
+    if lo + 1 == hi
+    {
+        u8Set(out, lo, u8Get(src, 4 * lo))
+    }
+    else
+    {
+        splitRed(src, out, lo,(lo + hi) / 2, hi)
+    }
+}
+
+fn splitRed(src: U8Buffer, out: U8Buffer, lo: Int, mid: Int, hi: Int) -> Unit
+{
+    let left = red(src, out, lo, mid);
+    red(src, out, mid, hi)
+}
+
+fn valid(area: Extent) -> Bool
+{
+    lt(f(0), Extent_width(area)) && lt(f(0), Extent_height(area))
+}
+// The RGBA image may be released or overwritten once the red plane is copied.
+fn heights(area: Extent, width: Int, height: Int, rgba: U8Buffer) -> Grid
+    requires
+    {
+        valid(area) && width > 0 && height > 0 && u8Len(rgba) == 4 * width * height
+    }
+{
+    let data = u8New(width * height);
+    let ready = red(rgba, data, 0, width * height);
+    Grid(area, width, height, data)
+}
+// A caller already holding a one-byte grid can transfer it without repacking.
+fn packedGrid(area: Extent, width: Int, height: Int, data: U8Buffer) -> Grid
+    requires
+    {
+        valid(area) && width > 0 && height > 0 && u8Len(data) == width * height
+    }
+{
+    Grid(area, width, height, data)
+}
+
+fn covered(t: Float64) -> Bool
+{
+    le(f(0), t) && lt(t, f(1))
+}
+
+fn unpack(value: Int) -> Reading
+{
+    if value == 0
+    {
+        NoData()
+    }
+    else
+    {
+        Metres((value - 50) * 10)
+    }
+}
+
+fn sample(grid: Grid, p: Point) -> Reading
+{
+    let pos = uv(Grid_extent(grid), p);
+    let x = Pixel_x(pos);
+    let y = Pixel_y(pos);
+    let width = Grid_width(grid);
+    if covered(x) && covered(y)
+    {
+        unpack(
+            u8Get(
+                Grid_data(grid),
+                floorInt(mul(y, f(Grid_height(grid)))) * width + floorInt(mul(x, f(width)))
+            )
+        )
+    }
+    else
+    {
+        NoData()
+    }
+}
+
+fn field(grid: Grid) -> Field
+{
+    sample(grid)
+}
+
+fn first(detail: Field, other: Field, p: Point) -> Reading
+{
+    cases(detail(p), NoData(), other(p), Metres(z), Metres(z))
+}
+
+fn overlay(detail: Field, other: Field) -> Field
+{
+    first(detail, other)
+}
+
+fn includeValue(state: Range, h: Int) -> Range
+{
+    cases(
+        state,
+        Empty(), Span(h, h, 1),
+        Span(low, high, count), Span(
+            if h < low
+            {
+                h
+            }
+            else
+            {
+                low
+            },
+            if h > high
+            {
+                h
+            }
+            else
+            {
+                high
+            },
+            count + 1
+        )
+    )
+}
+
+fn include(state: Range, reading: Reading) -> Range
+{
+    cases(reading, NoData(), state, Metres(h), includeValue(state, h))
+}
+
+fn measure(path: F64Buffer, layer: Field, state: Range, lo: Int, hi: Int) -> Range
+{
+    let mid = (lo + hi) / 2;
+    let left = if lo == mid
+    {
+        state
+    }
+    else
+    {
+        measure(path, layer, state, lo, mid)
+    };
+    if lo == mid
+    {
+        include(state, layer(Point(f64Get(path, 2 * lo + 1), f64Get(path, 2 * lo))))
+    }
+    else
+    {
+        measure(path, layer, left, mid, hi)
+    }
+}
+// A complete 128-segment measurement requires a count of 129.
+fn rangeAlong(path: F64Buffer, layer: Field) -> Range
+    requires
+    {
+        f64Len(path) % 2 == 0
+    }
+{
+    if f64Len(path) == 0
+    {
+        Empty()
+    }
+    else
+    {
+        measure(path, layer, Empty(), 0, f64Len(path) / 2)
+    }
+}

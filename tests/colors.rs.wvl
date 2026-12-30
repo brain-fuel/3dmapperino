@@ -1,0 +1,130 @@
+module AtlasColors
+
+import atlas (
+    paint
+)
+import Cartography (
+    Boundary,
+    Boundaries,
+    Lines
+)
+import AtlasLines (
+    borders
+)
+
+export
+    checkColors
+
+// Associate a vertex with each tint already touching it. Insert all rings
+// of a region together so repeated vertices within one area are legal.
+type Nodes = Set<Text>
+
+struct Report
+{
+    used: Nodes,
+    valid: Bool
+}
+
+fn vertex(prev: Nodes, s: Text, r: Report) -> Report
+{
+    Report(Nodes_insert(Report_used(r), s), Report_valid(r) && !Nodes_has(prev, s))
+}
+
+fn scan(prev: Nodes, s: Text, r: Report) -> Report
+{
+    let n = text_len(s);
+    let k = n / 24 * 12;
+    if n == 12
+    {
+        vertex(prev, s, r)
+    }
+    else
+    {
+        if n == 0 || n % 12 != 0
+        {
+            Report(Report_used(r), false)
+        }
+        else
+        {
+            scan(prev, text_slice(s, k, n), scan(prev, text_slice(s, 0, k), r))
+        }
+    }
+}
+
+fn ring(prev: Nodes, s: Text, r: Report) -> Report
+{
+    let n = text_len(s);
+    if n < 48 || text_slice(s, 0, 12) != text_slice(s, n - 12, n)
+    {
+        Report(Report_used(r), false)
+    }
+    else
+    {
+        scan(prev, s, r)
+    }
+}
+
+fn rings(prev: Nodes, a: Lines, i: Int, r: Report) -> Report
+{
+    if i == Lines_len(a)
+    {
+        r
+    }
+    else
+    {
+        rings(prev, a, i + 1, ring(prev, Lines_get(a, i), r))
+    }
+}
+
+fn other(a: Boundaries, i: Int, j: Int) -> Bool
+{
+    if j == Boundaries_len(a)
+    {
+        true
+    }
+    else
+    {
+        pair(Boundaries_get(a, i), Boundaries_get(a, j)) && other(a, i, j + 1)
+    }
+}
+
+fn pair(a: Boundary, b: Boundary) -> Bool
+{
+    if paint(Boundary_id(a)) != paint(Boundary_id(b))
+    {
+        true
+    }
+    else
+    {
+        disjoint(Boundary_rings(a), Boundary_rings(b))
+    }
+}
+
+fn disjoint(a: Lines, b: Lines) -> Bool
+{
+    let left = rings(Nodes_empty(), a, 0, Report(Nodes_empty(), true));
+    Report_valid(rings(Report_used(left), b, 0, Report(Nodes_empty(), true)))
+}
+
+fn closed(s: Text) -> Bool
+{
+    let n = text_len(s);
+    n >= 48 && n % 12 == 0 && text_slice(s, 0, 12) == text_slice(s, n - 12, n)
+}
+
+fn loops(a: Lines, i: Int) -> Bool
+{
+    i == Lines_len(a) || (closed(Lines_get(a, i)) && loops(a, i + 1))
+}
+
+fn coverage(a: Boundaries, i: Int) -> Bool
+{
+    i == Boundaries_len(a) || (
+        loops(Boundary_rings(Boundaries_get(a, i)), 0) && other(a, i, i + 1) && coverage(a, i + 1)
+    )
+}
+
+fn checkColors(i: Int) -> Bool
+{
+    i == 9 || (coverage(borders(i), 0) && checkColors(i + 1))
+}

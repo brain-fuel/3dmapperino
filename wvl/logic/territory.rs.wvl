@@ -1,0 +1,87 @@
+module AtlasTerritory
+import atlas (Atlas, Position, Layers, Camera, isKingdom, estimateAnchor, regionName, era, Era)
+import AtlasLayout (Label, Layout, Viewport, centerBox, canFit, reserve, layoutWidth)
+export Identify, Territory, territory, anchor, dateLabel, nameOf, areaNotice, showBorders
+
+// identify(x,y) returns the enclosing territory ID or the empty string.
+// The browser, or a Wavelet polygon index, supplies this point query.
+type Identify = fn(Int,Int) -> Text
+struct Territory { id: Text, title: Text, king: Bool, width: Int }
+struct Search { layout: Layout, item: Territory, x: Int, y: Int, identify: Identify }
+fn clamp(x: Int, low: Int, high: Int) -> Int {
+    if x < low { low } else { if x > high { if high < low { low } else { high } } else { x } }
+}
+fn shift(code: Int) -> Text {
+    char_text(char_of(if code >= 97 && code <= 122 { code-32 } else { code }))
+}
+fn upper(s: Text, i: Int, acc: Text) -> Text {
+    if i == text_len(s) { acc }
+    else { upper(s,i+1,text_concat(acc,shift(char_code(text_at(s,i))))) }
+}
+fn nameOf(id: Text) -> Text {
+    let s = regionName(id);
+    if s == "" { "" } else { text_concat(shift(char_code(text_at(s,0))),text_slice(s,1,text_len(s))) }
+}
+fn decimal(n: Int) -> Text {
+    let digit = char_text(char_of(48+n%10));
+    if n < 10 { digit } else { text_concat(decimal(n/10),digit) }
+}
+fn dateLabel(year: Int) -> Text {
+    if year < 0 { text_concat(decimal(-year)," BC") } else { text_concat("AD ",decimal(year)) }
+}
+fn areaNotice(id: Text, period: Int) -> Text {
+    let note = if id == "ammon" || id == "moab" || id == "edom" { " · Approximate region" } else { "" };
+    let when = dateLabel(Era_year(era(period)));
+    text_concat(text_concat(nameOf(id)," · "),text_concat(when,note))
+}
+fn showBorders(m: Atlas) -> Bool {
+    Layers_borders(Atlas_layers(m)) && Camera_zoom(Atlas_camera(m)) >= 3450000000
+}
+fn anchor(m: Atlas, id: Text, suggested: Position) -> Position {
+    estimateAnchor(Atlas_period(m),id,suggested)
+}
+fn put(layout: Layout, item: Territory, x: Int, y: Int) -> Layout {
+    let cls = if Territory_king(item) { "region territory kingdom" } else { "region territory" };
+    let label = Label(text_concat("@border",Territory_id(item)),Territory_title(item),cls,x,y,0,"");
+    reserve(layout,centerBox(x,y,Territory_width(item),26),label,false)
+}
+fn dx(direction: Int) -> Int {
+    if direction < 2 { 0 } else { if direction % 2 == 0 { -1 } else { 1 } }
+}
+fn dy(direction: Int) -> Int {
+    if direction == 0 || direction == 4 || direction == 5 { -1 }
+    else { if direction == 2 || direction == 3 { 0 } else { 1 } }
+}
+fn offset(s: Search, step: Int) -> Layout {
+    let radius = step/8*20000;
+    let x = Search_x(s)+radius*dx(step%8);
+    let y = Search_y(s)+radius*dy(step%8);
+    let item = Search_item(s);
+    let layout = Search_layout(s);
+    let identify = Search_identify(s);
+    if step >= 72 { layout }
+    else { if canFit(layout,centerBox(x,y,Territory_width(item),26)) && identify(x,y) == Territory_id(item) {
+        put(layout,item,x,y)
+    } else { offset(s,if step == 0 { 8 } else { step+1 }) } }
+}
+fn fallback(layout: Layout, item: Territory, x: Int, y: Int, count: Int, identify: Identify) -> Layout {
+    let v = Layout_frame(layout);
+    let w = Viewport_width(v)*1000;
+    let h = Viewport_height(v)*1000;
+    let half = Territory_width(item)*500;
+    let small = Viewport_small(v);
+    let a = clamp(x,half+6000,w-half-(if small { 6000 } else { 111000 }));
+    let b = clamp(y,if small { 129000 } else { 140000 },h-Viewport_bottom(v)*1000-(if small { 35000 } else { 120000 }));
+    let distant = x < -2*w || x > 3*w || y < -2*h || y > 3*h;
+    if count > 5 && !Territory_king(item) { layout }
+    else { if distant && (count > 5 || identify(w/2,h/2) != Territory_id(item)) { layout }
+    else { offset(Search(layout,item,a,b,identify),0) } }
+}
+fn territory(layout: Layout, m: Atlas, id: Text, x: Int, y: Int, count: Int, identify: Identify) -> Layout {
+    let text = upper(regionName(id),0,"");
+    let width = layoutWidth(text)*(if Viewport_small(Layout_frame(layout)) { 11 } else { 15 });
+    let item = Territory(id,text,isKingdom(Atlas_period(m),id),width);
+    if !showBorders(m) { layout }
+    else { if canFit(layout,centerBox(x,y,width,26)) { put(layout,item,x,y) }
+    else { fallback(layout,item,x,y,count,identify) } }
+}

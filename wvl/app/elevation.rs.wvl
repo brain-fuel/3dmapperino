@@ -1,0 +1,135 @@
+module Elevation
+
+import Browser (
+    U8Buffer,
+    f,
+    u8New,
+    u8Get,
+    u8Len,
+    mul,
+    floorInt
+)
+import DOM (
+    find,
+    create,
+    canvas,
+    fit,
+    release
+)
+import CanvasPaths (
+    readRGBA,
+    drawImage
+)
+import AtlasGeo (
+    Point,
+    Pixel
+)
+import AtlasRaster (
+    Reading,
+    uv
+)
+import TerrainCPU (
+    extent
+)
+import ReliefGrid (
+    Grid,
+    level
+)
+import atlas (
+    heightMetres
+)
+
+export
+    Heights,
+    emptyHeights,
+    decodeImage,
+    reading
+
+// Decode only when contours have been requested. Retain a read-only
+// RGBA view and fetch red at the sample point, avoiding a full plane copy.
+struct Heights
+{
+    land: U8Buffer,
+    judea: U8Buffer
+}
+
+fn emptyHeights() -> Heights
+{
+    Heights(u8New(0), u8New(0))
+}
+
+fn pixels(id: Text, g: Grid) -> U8Buffer
+{
+    let e = create("canvas");
+    let c = canvas(e);
+    let w = Grid_width(g) * 128;
+    let h = Grid_height(g) * 128;
+    let ok = fit(c, f(w), f(h), f(1)) && drawImage(c, find(id), f(0), f(0), f(w), f(h));
+    let a = if ok
+    {
+        readRGBA(c, 0, 0, w, h)
+    }
+    else
+    {
+        u8New(0)
+    };
+    let dropped = release(e);
+    a
+}
+
+fn decodeImage(a: Heights, id: Text) -> Heights
+{
+    if id == "tile42"
+    {
+        with_Heights_land(a, pixels(id, level(2)))
+    }
+    else
+    {
+        if id == "tile52"
+        {
+            with_Heights_judea(a, pixels(id, level(3)))
+        }
+        else
+        {
+            a
+        }
+    }
+}
+
+fn code(b: U8Buffer, i: Int, p: Point) -> Int
+{
+    let v = uv(extent(i), p);
+    let w = Grid_width(level(i)) * 128;
+    let h = Grid_height(level(i)) * 128;
+    let x = floorInt(mul(f(w), Pixel_x(v)));
+    let y = floorInt(mul(f(h), Pixel_y(v)));
+    if u8Len(b) != w * h * 4 || x < 0 || x >= w || y < 0 || y >= h
+    {
+        0
+    }
+    else
+    {
+        u8Get(b, 4 * (y * w + x))
+    }
+}
+
+fn reading(a: Heights, p: Point) -> Reading
+{
+    let detail = code(Heights_judea(a), 3, p);
+    let n = if detail == 0
+    {
+        code(Heights_land(a), 2, p)
+    }
+    else
+    {
+        detail
+    };
+    if n == 0
+    {
+        NoData()
+    }
+    else
+    {
+        Metres(heightMetres(n))
+    }
+}

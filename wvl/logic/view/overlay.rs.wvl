@@ -1,0 +1,114 @@
+module AtlasOverlay
+import Browser (Float64, F64Buffer, f, roundInt, mul, div, lt, f64Len, f64Get, f64New)
+import atlas (Atlas, Position, Layers, Measure)
+import AtlasGeo (Frame, Point, Pixel, Projection, distance, arc, project, earthKm)
+import AtlasPaths (Batch, index, visible, pathFor)
+import AtlasRaster (Field, Reading, Range, rangeAlong)
+import AtlasMap (MapModel, Places, selected, center, viewFrame, projectEntry, coordinate, milli)
+import AtlasInteraction (Offset, delta)
+import AtlasGazetteer (Entry, Entries)
+import AtlasLayout (Label, Labels, Layout, PlacesOnScreen, ProjectedPlace, Drawing, begin, place, layoutPlaces, viaMaris, region, regionCount, Region, regionVisible, putRegion)
+import AtlasTerritory (Identify, territory, anchor, showBorders)
+import AtlasControls (Controls, Timeline, controls, timeline)
+import AtlasPaint (roadVisible)
+export Area, Areas, Readout, Overlay, Scale, draw, plain, annotations, noArea, noHeight
+
+// Per-frame inputs are the current model, visible territory anchors, a
+// point-in-polygon query, road readiness and an elevation field. Use plain
+// for the initial frame while map assets are loading.
+struct Area { id: Text, anchor: Position }
+type Areas = Vec<Area>
+enum Readout { Off, ChooseFirst, ChooseSecond(start: Projection), Distance(km: Float64, miles: Float64, start: Projection, finish: Projection, line: Batch, heights: Range) }
+struct Scale { metres: Int, pixels: Float64 }
+struct Overlay { basis: Frame, labels: Labels, readout: Readout, buttons: Controls, time: Timeline, scale: Scale }
+struct Scene { m: MapModel, frame: Frame, items: Areas, identify: Identify, roads: Bool }
+fn asPlace(e: Entry, x: Float64, y: Float64) -> ProjectedPlace {
+    ProjectedPlace(Entry_id(e),Entry_name(e),Entry_tier(e),milli(x),milli(y))
+}
+fn row(rows: Entries, data: F64Buffer, i: Int) -> ProjectedPlace {
+    let e = Entries_get(rows,roundInt(f64Get(data,3*i)));
+    asPlace(e,f64Get(data,3*i+1),f64Get(data,3*i+2))
+}
+fn collect(rows: Entries, b: Batch, i: Int, out: PlacesOnScreen) -> PlacesOnScreen {
+    if i == Batch_count(b) { out }
+    else { collect(rows,b,i+1,PlacesOnScreen_push(out,row(rows,Batch_data(b),i))) }
+}
+fn chosen(layout: Layout,m: Atlas,basis: Frame,e: Entry) -> Layout {
+    cases(projectEntry(basis,e),Hidden(),layout,Shown(p),place(layout,m,asPlace(e,Pixel_x(p),Pixel_y(p))))
+}
+fn boundary(s: Scene,l: Layout,a: Area) -> Layout {
+    let m = MapModel_state(Scene_m(s));
+    let p = coordinate(anchor(m,Area_id(a),Area_anchor(a)));
+    cases(project(Scene_frame(s),p),Hidden(),l,Shown(v),
+        territory(l,m,Area_id(a),milli(Pixel_x(v)),milli(Pixel_y(v)),Areas_len(Scene_items(s)),Scene_identify(s)))
+}
+fn borders(s: Scene,l: Layout,i: Int) -> Layout {
+    if i == Areas_len(Scene_items(s)) || !showBorders(MapModel_state(Scene_m(s))) { l }
+    else { borders(s,boundary(s,l,Areas_get(Scene_items(s),i)),i+1) }
+}
+fn route(s: Scene,l: Layout) -> Layout {
+    let m = MapModel_state(Scene_m(s));
+    let via = coordinate(Position(32170000000,34900000000));
+    cases(project(Scene_frame(s),via),Hidden(),l,Shown(p),
+        viaMaris(l,m,milli(Pixel_x(p)),milli(Pixel_y(p)),Scene_roads(s) && roadVisible(m)))
+}
+fn regionLabel(s: Scene,l: Layout,r: Region) -> Layout {
+    let m = MapModel_state(Scene_m(s));
+    let p = coordinate(Position(Region_latitude(r),Region_longitude(r)));
+    if !regionVisible(m,r) { l }
+    else { cases(project(Scene_frame(s),p),Hidden(),l,Shown(v),putRegion(l,m,r,milli(Pixel_x(v)),milli(Pixel_y(v)))) }
+}
+fn regions(s: Scene,l: Layout,i: Int) -> Labels {
+    if i == regionCount() { Layout_labels(l) }
+    else { regions(s,regionLabel(s,l,region(i)),i+1) }
+}
+fn annotations(m: MapModel,basis: Frame,areas: Areas,identify: Identify,roads: Bool) -> Labels {
+    let s = Scene(m,basis,areas,identify,roads);
+    let state = MapModel_state(m);
+    let rows = Places_entries(MapModel_places(m));
+    let xyz = Places_xyz(MapModel_places(m));
+    let batch = visible(basis,xyz,f64New(f64Len(xyz)));
+    let drawing = Drawing(state,collect(rows,batch,0,PlacesOnScreen_empty()));
+    let layout = begin(state,MapModel_width(m),MapModel_height(m));
+    let i = selected(m);
+    let first = if i < 0 { layout } else { chosen(layout,state,basis,Entries_get(rows,i)) };
+    let sites = layoutPlaces(first,drawing,true);
+    let lines = route(s,borders(s,sites,0));
+    regions(s,layoutPlaces(lines,drawing,false),0)
+}
+fn heights(path: F64Buffer, field: Field) -> Range {
+    cases(rangeAlong(path,field),Span(low,high,count),
+        if count*2 == f64Len(path) { Span(low,high,count) } else { Empty() },Empty(),Empty())
+}
+fn measured(basis: Frame,a: Point,b: Point,field: Field,contours: Bool) -> Readout {
+    let km = distance(a,b);
+    let miles = mul(km,div(f(621371),f(1000000)));
+    let path = arc(a,b,128);
+    let line = pathFor(basis,index(path),false);
+    let range = if contours { heights(path,field) } else { Empty() };
+    Distance(km,miles,project(basis,a),project(basis,b),line,range)
+}
+fn readout(m: Atlas,basis: Frame,field: Field) -> Readout {
+    cases(Atlas_measure(m),Inactive(),Off(),Waiting(),ChooseFirst(),
+        From(p),ChooseSecond(project(basis,coordinate(p))),
+        Between(a,b),measured(basis,coordinate(a),coordinate(b),field,Layers_contours(Atlas_layers(m))))
+}
+fn majorScale(limit: Float64, unit: Int) -> Int {
+    if lt(limit,f(unit*2)) { unit } else { if lt(limit,f(unit*5)) { unit*2 }
+    else { if lt(limit,f(unit*10)) { unit*5 } else { majorScale(limit,unit*10) } } }
+}
+fn ruler(basis: Frame) -> Scale {
+    let factor = div(Frame_r(basis),mul(earthKm(),f(1000)));
+    let metres = majorScale(div(f(110),factor),1);
+    Scale(metres,mul(f(metres),factor))
+}
+fn draw(m: MapModel,areas: Areas,identify: Identify,roads: Bool,field: Field) -> Overlay {
+    let basis = viewFrame(m);
+    let state = MapModel_state(m);
+    let d = delta(m,center(m));
+    let buttons = controls(state,Offset_located(d),Offset_dx(d),Offset_dy(d),MapModel_loaded(m));
+    Overlay(basis,annotations(m,basis,areas,identify,roads),readout(state,basis,field),buttons,timeline(state),ruler(basis))
+}
+fn noArea(x: Int,y: Int) -> Text { "" }
+fn noHeight(p: Point) -> Reading { NoData() }
+fn plain(m: MapModel) -> Overlay { draw(m,Areas_empty(),noArea,false,noHeight) }

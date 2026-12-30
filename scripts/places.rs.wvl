@@ -1,0 +1,226 @@
+module BuildPlaces
+
+import AtlasInput (
+    Cursor,
+    input,
+    string,
+    lookupField,
+    expect,
+    skip,
+    at,
+    step,
+    number,
+    decimal,
+    cat,
+    join,
+    quoted,
+    requireInput
+)
+import AtlasGazetteer (
+    Source,
+    Sources,
+    Gazetteer,
+    Anchor,
+    Entry,
+    Entries,
+    prepare,
+    asJson
+)
+import AtlasSearch (
+    Terms
+)
+import atlas (
+    Position
+)
+
+export
+    main,
+    major,
+    secondary
+
+fn after(c: Cursor) -> Cursor
+{
+    if at(c) == 44
+    {
+        step(c)
+    }
+    else
+    {
+        c
+    }
+}
+
+fn names(c: Cursor, out: Terms) -> Terms
+{
+    if at(c) == 93
+    {
+        out
+    }
+    else
+    {
+        names(after(skip(c)), Terms_push(out, string(c)))
+    }
+}
+
+fn strings(c: Cursor) -> Terms
+{
+    if at(c) < 0
+    {
+        Terms_empty()
+    }
+    else
+    {
+        names(expect(c, 91), Terms_empty())
+    }
+}
+
+fn coordinate(c: Cursor) -> Anchor
+{
+    if at(c) < 0
+    {
+        Unlocated()
+    }
+    else
+    {
+        Coordinate(Position(number(lookupField(c, "lat")), number(lookupField(c, "lon"))))
+    }
+}
+
+fn row(c: Cursor) -> Source
+{
+    let pos = coordinate(lookupField(lookupField(c, "point"), "at"));
+    Source(
+        string(lookupField(c, "id")),
+        string(lookupField(c, "canonical")),
+        strings(lookupField(c, "aliases")),
+        pos,
+        strings(lookupField(c, "attestations"))
+    )
+}
+
+fn rows(c: Cursor, a: Sources) -> Sources
+{
+    if at(c) == 93
+    {
+        a
+    }
+    else
+    {
+        rows(after(skip(c)), Sources_push(a, row(c)))
+    }
+}
+
+fn load() -> Gazetteer needs { Input, State }
+{
+    let c = input();
+    let version = requireInput(number(lookupField(c, "format_version")) == 2000000000);
+    let records = rows(expect(lookupField(c, "places"), 91), Sources_empty());
+    let size = requireInput(Sources_len(records) == 1578);
+    let g = prepare(records);
+    let located = requireInput(
+        Entries_len(Gazetteer_major(g)) == 45 && Entries_len(Gazetteer_secondary(g)) == 1037
+    );
+    g
+}
+
+fn major() -> Text needs { Input, State }
+{
+    asJson(Gazetteer_major(load()))
+}
+
+fn secondary() -> Text needs { Input, State }
+{
+    asJson(Gazetteer_secondary(load()))
+}
+
+fn aliases(a: Terms, i: Int, s: Text) -> Text
+{
+    if i == Terms_len(a)
+    {
+        s
+    }
+    else
+    {
+        aliases(a, i + 1, join("Terms_push(", s, join(",", quoted(Terms_get(a, i)), ")")))
+    }
+}
+
+fn pair(x: Int, y: Int) -> Text
+{
+    join(decimal(x), ",", decimal(y))
+}
+
+fn entry(e: Entry) -> Text
+{
+    let id = join(quoted(Entry_id(e)), ",", quoted(Entry_name(e)));
+    let pos = pair(Entry_latitudeMicro(e), Entry_longitudeMicro(e));
+    let data = pair(Entry_tier(e), Entry_count(e));
+    let end = join(quoted(Entry_verse(e)), ",", aliases(Entry_aliases(e), 0, "Terms_empty()"));
+    join("Entry(", join(join(id, ",", pos), ",", join(data, ",", end)), ")")
+}
+
+fn push(a: Entries, i: Int, end: Int, s: Text) -> Text
+{
+    if i == end
+    {
+        s
+    }
+    else
+    {
+        push(
+            a,
+            i + 1,
+            end,
+            join("Entries_push(", s, join(",\n        ", entry(Entries_get(a, i)), ")"))
+        )
+    }
+}
+
+fn groups(a: Entries, i: Int, n: Int, id: Int) -> Text
+{
+    let head = join("fn group", decimal(id), "(a: Entries) -> Entries {\n    ");
+    let stop = if i + n > Entries_len(a)
+    {
+        Entries_len(a)
+    }
+    else
+    {
+        i + n
+    };
+    if i == stop
+    {
+        ""
+    }
+    else
+    {
+        join(head, push(a, i, stop, "a"), cat("\n}\n", groups(a, stop, n, id + 1)))
+    }
+}
+
+fn calls(i: Int, n: Int, s: Text) -> Text
+{
+    if i >= n
+    {
+        s
+    }
+    else
+    {
+        calls(i + 1, n, join("group", decimal(i), join("(", s, ")")))
+    }
+}
+
+fn emit(g: Gazetteer) -> Text
+{
+    let head =
+        "module AtlasRows\nimport AtlasGazetteer (Entries,Entry)\nimport AtlasSearch (Terms)\nexport rows\n\n";
+    let note =
+        "// Preview adapted from Donovan Smith’s gazetteer. CC BY-SA 4.0. See docs/data.md.\n// Latitude and longitude in microdegrees. Order is the stable display priority.\n";
+    let body = groups(Gazetteer_major(g), 0, 9, 0);
+    let main = join("fn rows() -> Entries {\n    ", calls(0, 5, "Entries_empty()"), "\n}");
+    join(cat(head, note), body, main)
+}
+
+fn main() -> Text needs { Input, State }
+{
+    emit(load())
+}

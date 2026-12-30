@@ -1,0 +1,102 @@
+module BuildTerrain
+
+import ReliefGrid (
+    Grid,
+    level
+)
+import AtlasInput (
+    cat,
+    join,
+    unsigned,
+    quoted
+)
+
+export
+    main,
+    tiles
+
+fn fraction(r: Int, n: Int) -> Text
+{
+    let digit = unsigned(10 * r / n);
+    let next = 10 * r % n;
+    if next == 0
+    {
+        digit
+    }
+    else
+    {
+        cat(digit, fraction(next, n))
+    }
+}
+
+fn decimal(r: Int, n: Int) -> Text
+{
+    join(unsigned(r / n), ".", fraction(r % n, n))
+}
+
+fn pair(a: Int, b: Int, n: Int) -> Text
+{
+    join("[\n      ", join(decimal(a, n), ",\n      ", decimal(b, n)), "\n    ]")
+}
+
+fn metadata(g: Grid) -> Text
+{
+    let name = join("  {\n    \"name\": ", quoted(Grid_name(g)), ",\n    \"origin\": ");
+    let origin = pair(Grid_x(g), Grid_y(g), Grid_scale(g));
+    let size = pair(Grid_width(g), Grid_height(g), Grid_scale(g));
+    join(cat(name, origin), ",\n    \"size\": ", cat(size, "\n  }"))
+}
+
+fn levels(i: Int) -> Text
+{
+    if i == 3
+    {
+        metadata(level(i))
+    }
+    else
+    {
+        join(metadata(level(i)), ",\n", levels(i + 1))
+    }
+}
+
+fn main() -> Text
+{
+    join("[\n", levels(0), "\n]")
+}
+
+fn url(g: Grid, i: Int) -> Text
+{
+    let x = unsigned(Grid_x(g) + i % Grid_width(g));
+    let y = unsigned(Grid_y(g) + i / Grid_width(g));
+    let path = join(unsigned(Grid_zoom(g)), "/", join(x, "/", y));
+    join("https://s3.amazonaws.com/elevation-tiles-prod/terrarium/", path, ".png")
+}
+
+fn tile(g: Grid, i: Int) -> Text
+{
+    if i + 1 == Grid_width(g) * Grid_height(g)
+    {
+        url(g, i)
+    }
+    else
+    {
+        join(url(g, i), "\n", tile(g, i + 1))
+    }
+}
+
+fn urls(i: Int) -> Text
+{
+    if i == 3
+    {
+        tile(level(i), 0)
+    }
+    else
+    {
+        join(tile(level(i), 0), "\n", urls(i + 1))
+    }
+}
+
+fn tiles() -> Text
+{
+    urls(0)
+}

@@ -1,0 +1,42 @@
+module AtlasField
+import Browser (Float64, f, sub, mul, div, roundInt)
+import AtlasGeo (Point, Pixel, distance)
+import AtlasRaster (Extent, uv)
+export Pin, pin, projectPin, pick, separation, count
+
+// Selected coordinates adapted to integer microdegrees from Donovan Smith’s
+// gazetteer via 3dmapperino/src/major.json. CC BY-SA 4.0. Source and credits
+// https://github.com/donovansmith44/your-word-is-truth-interactive-atlas/blob/ec2e7cbaef8405cc35340eda6fccb56d82595e53/LICENSES.md
+struct Pin { name: Text, lat: Int, lon: Int, west: Bool }
+fn count() -> Int { 9 }
+fn pin(i: Int) -> Pin {
+    if i==0 { Pin("Jerusalem",31776679,35234156,false) }
+    else { if i==1 { Pin("Shiloh",32053797,35298335,false) }
+    else { if i==2 { Pin("Megiddo",32582200,35182800,false) }
+    else { if i==3 { Pin("Joppa",32052436,34747740,true) }
+    else { if i==4 { Pin("Samaria",32276529,35190436,true) }
+    else { if i==5 { Pin("Gaza",31510975,34458046,true) }
+    else { if i==6 { Pin("Nazareth",32701029,35300148,false) }
+    else { if i==7 { Pin("Hebron",31524500,35102300,false) }
+    else { Pin("Jericho",31871000,35444100,false) } } } } } } } }
+}
+fn ratio(a: Int,b: Int) -> Float64 { div(f(a),f(b)) }
+fn position(i: Int) -> Point { Point(ratio(Pin_lat(pin(i)),1000000),ratio(Pin_lon(pin(i)),1000000)) }
+fn separation(a: Int,b: Int) -> Int { roundInt(distance(position(a),position(b))) }
+// Land relief spans 19 by 16 tiles at zoom 10. Crop the same 36 percent
+// window on both layers, preserving the native aspect ratio.
+fn projectPin(i: Int) -> Pixel {
+    let area = Extent(ratio(602,1024),ratio(408,1024),ratio(19,1024),ratio(16,1024));
+    let p = uv(area,position(i));
+    Pixel(mul(sub(Pixel_x(p),ratio(32,100)),ratio(95000,36)),mul(sub(Pixel_y(p),ratio(28,100)),ratio(80000,36)))
+}
+fn hit(i: Int,x: Int,y: Int) -> Bool {
+    let p = projectPin(i);
+    let dx = x-roundInt(Pixel_x(p));
+    let dy = y-roundInt(Pixel_y(p));
+    let offset = if Pin_west(pin(i)) { -dx } else { dx };
+    dx*dx+dy*dy<=900 || (offset>=0 && offset<=38+text_len(Pin_name(pin(i)))*17 && dy>=-22 && dy<=22)
+}
+fn pick(i: Int,x: Int,y: Int) -> Int {
+    if i==count() { -1 } else { if hit(i,x,y) { i } else { pick(i+1,x,y) } }
+}

@@ -1,0 +1,280 @@
+module BuildRaster
+
+import AtlasInput (
+    readData,
+    requireInput,
+    unsigned,
+    cat,
+    join
+)
+
+export
+    height,
+    relief,
+    illustration,
+    check
+
+// Input is a decoded 256 x 256 Terrarium RGBA tile. Alpha is the caller's
+// mask, with zero for water or missing data. Work in 1/256 metre units.
+fn fixed(r: Int, g: Int, b: Int) -> Int
+{
+    ((r - 128) * 256 + g) * 256 + b
+}
+
+fn clamp(x: Int, lo: Int, hi: Int) -> Int
+{
+    if x < lo
+    {
+        lo
+    }
+    else
+    {
+        if x > hi
+        {
+            hi
+        }
+        else
+        {
+            x
+        }
+    }
+}
+
+fn sample(b: Bytes, i: Int) -> Int
+{
+    fixed(byte_at(b, i * 4), byte_at(b, i * 4 + 1), byte_at(b, i * 4 + 2))
+}
+
+fn code(h: Int) -> Int
+{
+    let t = h + 500 * 256;
+    let q = t / 2560;
+    let r = t % 2560;
+    clamp(
+        q + if r > 1280 || (r == 1280 && q % 2 == 1)
+        {
+            1
+        }
+        else
+        {
+            0
+        },
+        1,
+        255
+    )
+}
+
+fn check() -> Bool
+{
+    fixed(128, 0, 0) == 0 && fixed(127, 255, 128) == -128 && code(-430 * 256) == 7 && code(0) == 50
+        && code(5 * 256) == 50 && code(15 * 256) == 52 && code(3200 * 256) == 255
+}
+
+fn grey(b: Bytes, i: Int) -> Text
+{
+    if byte_at(b, i * 4 + 3) == 0
+    {
+        "0"
+    }
+    else
+    {
+        unsigned(code(sample(b, i)))
+    }
+}
+
+fn rgb(r: Int, g: Int, b: Int) -> Text
+{
+    join(
+        unsigned(clamp(r, 0, 255)),
+        " ",
+        join(unsigned(clamp(g, 0, 255)), " ", unsigned(clamp(b, 0, 255)))
+    )
+}
+
+fn slope(b: Bytes, i: Int, r: Int) -> Int
+{
+    let x = i % 256;
+    let y = i / 256;
+    let dx = sample(b, 256 * y + clamp(x + r, 0, 255)) - sample(b, 256 * y + clamp(x - r, 0, 255));
+    let dy = sample(b, 256 * clamp(y + r, 0, 255) + x) - sample(b, 256 * clamp(y - r, 0, 255) + x);
+    clamp((70 * dx + 61 * dy) / (r * 256 * 100), -85, 85)
+}
+// A fast tile proof for inspecting heights and directional shading before
+// mosaicking. The full-resolution atlas also uses coast and river masks.
+fn tint(b: Bytes, i: Int) -> Text
+{
+    let t = clamp(sample(b, i) / 256, -500, 2200);
+    let light = (54 * slope(b, i, 1) + 35 * slope(b, i, 3) + 22 * slope(b, i, 7)) / 100;
+    let low = clamp(400 - t, 0, 900);
+    let high = clamp(t - 850, 0, 1350);
+    if byte_at(b, i * 4 + 3) == 0
+    {
+        "44 100 119"
+    }
+    else
+    {
+        rgb(
+            198 - low / 40 + high / 60 + light,
+            168 + low / 45 + high / 85 + light,
+            115 + low / 80 + high / 60 + light
+        )
+    }
+}
+
+fn pixels(b: Bytes, lo: Int, hi: Int, color: Bool) -> Text
+{
+    let mid = (lo + hi) / 2;
+    if hi - lo == 1
+    {
+        if color
+        {
+            tint(b, lo)
+        }
+        else
+        {
+            grey(b, lo)
+        }
+    }
+    else
+    {
+        join(
+            pixels(b, lo, mid, color),
+            if mid % 4 == 0
+            {
+                "\n"
+            }
+            else
+            {
+                " "
+            },
+            pixels(b, mid, hi, color)
+        )
+    }
+}
+
+fn tile(color: Bool) -> Text needs { Input, State }
+{
+    let b = readData(buffer_new());
+    let ok = requireInput(byte_len(b) == 256 * 256 * 4);
+    join(
+        if color
+        {
+            "P3"
+        }
+        else
+        {
+            "P2"
+        },
+        "\n256 256\n255\n",
+        pixels(b, 0, 65536, color)
+    )
+}
+
+fn height() -> Text needs { Input, State }
+{
+    tile(false)
+}
+
+fn relief() -> Text needs { Input, State }
+{
+    tile(true)
+}
+
+// Area-average the three-square illustration plate in RGB24. Subpixel
+// weights are integer multiples of 1/288 of a source pixel along each axis.
+fn overlap(p: Int, x: Int, n: Int) -> Int
+{
+    let left = clamp(p * 288 - x * n, 0, n);
+    let right = clamp((p + 1) * 288 - x * n, 0, n);
+    right - left
+}
+
+fn column(b: Bytes, n: Int, x: Int, p: Int, y: Int, c: Int, sum: Int) -> Int
+{
+    if p * 288 >= (x + 1) * n
+    {
+        sum
+    }
+    else
+    {
+        column(b, n, x, p + 1, y, c, sum + overlap(p, x, n) * byte_at(b, 3 * (y * n + p) + c))
+    }
+}
+
+fn channel(b: Bytes, n: Int, x: Int, y: Int, q: Int, c: Int, sum: Int) -> Int
+{
+    if q * 288 >= (y + 1) * n
+    {
+        (sum + n * n / 2) / (n * n)
+    }
+    else
+    {
+        channel(
+            b,
+            n,
+            x,
+            y,
+            q + 1,
+            c,
+            sum + overlap(q, y, n) * column(b, n, x, x * n / 288, q, c, 0)
+        )
+    }
+}
+
+fn pixel(b: Bytes, n: Int, x: Int, y: Int) -> Text
+{
+    let q = y * n / 288;
+    rgb(channel(b, n, x, y, q, 0, 0), channel(b, n, x, y, q, 1, 0), channel(b, n, x, y, q, 2, 0))
+}
+
+fn plate(b: Bytes, n: Int, lo: Int, hi: Int) -> Text
+{
+    let mid = (lo + hi) / 2;
+    if hi - lo == 1
+    {
+        pixel(b, n, lo % 288, lo / 288)
+    }
+    else
+    {
+        join(
+            plate(b, n, lo, mid),
+            if mid % 4 == 0
+            {
+                "\n"
+            }
+            else
+            {
+                " "
+            },
+            plate(b, n, mid, hi)
+        )
+    }
+}
+
+fn width(length: Int, lo: Int, hi: Int) -> Int
+{
+    let n = (lo + hi) / 2;
+    if hi - lo <= 1
+    {
+        lo
+    }
+    else
+    {
+        if 9 * n * n <= length
+        {
+            width(length, n, hi)
+        }
+        else
+        {
+            width(length, lo, n)
+        }
+    }
+}
+
+fn illustration() -> Text needs { Input, State }
+{
+    let b = readData(buffer_new());
+    let n = width(byte_len(b), 1, 8193);
+    let ok = requireInput(byte_len(b) == 9 * n * n);
+    cat("P3\n288 864\n255\n", plate(b, n, 0, 288 * 864))
+}

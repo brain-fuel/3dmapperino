@@ -1,0 +1,189 @@
+module AtlasRegression
+
+import Browser (
+    Float64,
+    f,
+    f64Len
+)
+import DOM (
+    find,
+    setText
+)
+import AtlasChecks (
+    roundTrips,
+    navigation,
+    greatCircles,
+    paths,
+    elevation
+)
+import AtlasColors (
+    checkColors
+)
+import AtlasMapChecks (
+    checkMap
+)
+import SiteChecks (
+    checkScene
+)
+import atlas (
+    Road,
+    paint,
+    road
+)
+import Cartography (
+    Boundaries,
+    Boundary,
+    Route,
+    Routes,
+    Lines
+)
+import AtlasLines (
+    roads,
+    borders
+)
+import AtlasDecode (
+    line
+)
+import GazetteerAsset (
+    preview,
+    requestPlaces,
+    finish
+)
+import AtlasGeo (
+    Pixel
+)
+import AtlasMap (
+    MapModel,
+    openMap,
+    query
+)
+import AtlasSearch (
+    Hits
+)
+import AtlasGazetteer (
+    Entries
+)
+import MapInk (
+    locateArea
+)
+
+export
+    main,
+    event
+
+fn lengths(a: Lines, i: Int) -> Bool
+{
+    if i == Lines_len(a)
+    {
+        true
+    }
+    else
+    {
+        f64Len(line(Lines_get(a, i))) == text_len(Lines_get(a, i)) / 4 && lengths(a, i + 1)
+    }
+}
+
+fn area(a: Boundary) -> Bool
+{
+    paint(Boundary_id(a)) != "" && Lines_len(Boundary_rings(a)) > 0 && lengths(Boundary_rings(a), 0)
+}
+
+fn shapes(a: Boundaries, i: Int) -> Bool
+{
+    if i == Boundaries_len(a)
+    {
+        i > 0
+    }
+    else
+    {
+        area(Boundaries_get(a, i)) && shapes(a, i + 1)
+    }
+}
+
+fn dates(i: Int) -> Bool
+{
+    i == 9 || (shapes(borders(i), 0) && dates(i + 1))
+}
+
+fn via(r: Route) -> Int
+{
+    cases(road(Route_legend(r), Route_part(r)), ViaMaris(), 1, International(), 10, Regional(), 100)
+}
+
+fn count(a: Routes, i: Int) -> Int
+{
+    if i == Routes_len(a)
+    {
+        0
+    }
+    else
+    {
+        via(Routes_get(a, i)) + count(a, i + 1)
+    }
+}
+
+fn data(m: MapModel) -> Bool
+{
+    let hits = query(m, "En-gedi");
+    let israel = locateArea(m, Pixel(f(750), f(310)));
+    let judah = locateArea(m, Pixel(f(670), f(611)));
+    Hits_len(hits) > 0 && Hits_get(hits, 0) == "engedi" && israel == "israel" && judah == "judah"
+}
+
+fn verify(rows: Entries) -> Text
+{
+    let m = openMap(1360, 850, -853, false, rows, true);
+    if !(roundTrips() && navigation() && greatCircles() && paths() && elevation())
+    {
+        "Geometry failed"
+    }
+    else
+    {
+        if !checkScene()
+        {
+            "Architecture failed"
+        }
+        else
+        {
+            if !checkMap()
+            {
+                "Map interaction failed"
+            }
+            else
+            {
+                if Entries_len(rows) != 1082 || Entries_len(preview()) != 45 || !data(m)
+                {
+                    "Gazetteer or area lookup failed"
+                }
+                else
+                {
+                    if Routes_len(roads()) != 33 || count(roads(), 0) != 2166
+                    {
+                        "Roads failed"
+                    }
+                    else
+                    {
+                        if !dates(0) || !checkColors(0)
+                        {
+                            "Boundaries failed"
+                        }
+                        else
+                        {
+                            "Atlas checks passed"
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn main() -> Bool
+{
+    requestPlaces()
+}
+
+fn event(kind: Text, id: Text, x: Float64, y: Float64, value: Text) -> Bool
+{
+    kind == "asset" && setText(find("app"), verify(finish()))
+}

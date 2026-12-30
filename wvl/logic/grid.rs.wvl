@@ -1,0 +1,47 @@
+module ReliefGrid
+
+export
+    Grid,
+    level
+// Half-open Web Mercator tile ranges. Both image preparation and the
+// viewer use this integer grid. Avoid geographic rounding at tile seams.
+struct Grid
+{
+    name: Text,
+    zoom: Int,
+    scale: Int,
+    x: Int,
+    y: Int,
+    width: Int,
+    height: Int
+}
+
+fn level(i: Int) -> Grid
+    requires
+    {
+        i >= 0 && i < 4
+    }
+{
+    if i == 0
+    {
+        Grid("earth", 3, 8, 0, 0, 8, 8)
+    }
+    else
+    {
+        if i == 1
+        {
+            Grid("east", 7, 128, 72, 47, 11, 9)
+        }
+        else
+        {
+            if i == 2
+            {
+                Grid("land", 10, 1024, 602, 408, 19, 16)
+            }
+            else
+            {
+                Grid("judea", 12, 4096, 2445, 1662, 8, 9)
+            }
+        }
+    }
+}

@@ -1,0 +1,159 @@
+module GazetteerAsset
+
+import JsonStream (
+    Stream,
+    Integer,
+    next,
+    start,
+    scaled,
+    integer,
+    textValue,
+    isString,
+    isArray,
+    isEnd,
+    done
+)
+import AtlasGazetteer (
+    Entry,
+    Entries
+)
+import AtlasSearch (
+    Terms
+)
+import AtlasRows (
+    rows
+)
+import Assets (
+    Request,
+    Status,
+    current,
+    status,
+    ready,
+    fetchBytes,
+    bytesValue,
+    release
+)
+
+export
+    preview,
+    requestPlaces,
+    finish,
+    decode
+
+// Decode directly from a byte view. Only publish a new index after the
+// entire secondary table has been checked. An empty result means failure.
+struct Row
+{
+    stream: Stream,
+    terms: Terms,
+    entries: Entries,
+    valid: Bool
+}
+
+fn preview() -> Entries
+{
+    rows()
+}
+
+fn aliases(s: Stream, a: Terms, entries: Entries) -> Row
+{
+    if isString(s) && Terms_len(a) < 128
+    {
+        aliases(next(s), Terms_push(a, textValue(s)), entries)
+    }
+    else
+    {
+        Row(next(s), a, entries, isEnd(s))
+    }
+}
+
+fn append(s: Stream, out: Entries) -> Row
+{
+    let id = next(s);
+    let name = next(id);
+    let lat = next(name);
+    let lon = next(lat);
+    let tier = next(lon);
+    let count = next(tier);
+    let verse = next(count);
+    let terms = next(verse);
+    let data = aliases(next(terms), Terms_empty(), out);
+    let x = scaled(lon, 6);
+    let y = scaled(lat, 6);
+    let t = integer(tier);
+    let n = integer(count);
+    let values = Integer_error(x) == "" && Integer_error(y) == "" && Integer_error(t) == "" &&
+        Integer_error(n) == "";
+    let extent = Integer_value(x) >= -180000000 && Integer_value(x) <= 180000000 && Integer_value(y) >=
+        -90000000 && Integer_value(y) <= 90000000;
+    let shape = isArray(s) && isString(id) && isString(name) && isString(verse) && isArray(terms) &&
+        Row_valid(data) && isEnd(Row_stream(data));
+    let valid = shape && values && extent && Integer_value(t) == 4 && Integer_value(n) >= 0;
+    let e = Entry(
+        textValue(id),
+        textValue(name),
+        Integer_value(y),
+        Integer_value(x),
+        4,
+        Integer_value(n),
+        textValue(verse),
+        Row_terms(data)
+    );
+    Row(next(Row_stream(data)), Terms_empty(), Entries_push(out, e), valid)
+}
+
+fn parse(r: Row) -> Entries
+{
+    let s = Row_stream(r);
+    let a = Row_entries(r);
+    if !Row_valid(r)
+    {
+        Entries_empty()
+    }
+    else
+    {
+        if Entries_len(a) == 1082
+        {
+            if isEnd(s) && done(next(s))
+            {
+                a
+            }
+            else
+            {
+                Entries_empty()
+            }
+        }
+        else
+        {
+            parse(append(s, a))
+        }
+    }
+}
+
+fn decode(b: Bytes) -> Entries
+{
+    let s = start(b);
+    parse(Row(next(s), Terms_empty(), preview(), isArray(s)))
+}
+
+fn requestPlaces() -> Bool
+{
+    let id = "gazetteer";
+    let idle = cases(status(current(id)), Pending(), false, Ready(), false, _, true);
+    !idle || Request_generation(fetchBytes(id, "/places.json")) > 0
+}
+
+fn finish() -> Entries
+{
+    let r = current("gazetteer");
+    let a = if ready(r)
+    {
+        decode(bytesValue(r))
+    }
+    else
+    {
+        Entries_empty()
+    };
+    let freed = release(r);
+    a
+}

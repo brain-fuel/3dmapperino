@@ -1,0 +1,186 @@
+module StudyMesh
+
+import Browser (
+    Float64,
+    F64Buffer,
+    f,
+    f64New,
+    f64Set,
+    add,
+    sub,
+    mul,
+    div,
+    pi,
+    sin,
+    cos
+)
+import SiteInstances (
+    Geometry
+)
+
+export
+    mesh,
+    count
+
+// A rectangular block and a circular frustum both consist of two
+// horizontal rings, a wall strip and two triangle fans. The fourth
+// component stores diffuse shading under a fixed northwest light.
+struct Point
+{
+    x: Float64,
+    y: Float64,
+    z: Float64
+}
+
+struct Ring
+{
+    top: Float64,
+    base: Float64,
+    segments: Int,
+    square: Bool
+}
+
+fn ratio(x: Int, n: Int) -> Float64
+{
+    div(f(x), f(n))
+}
+
+fn ring(g: Geometry) -> Ring
+{
+    cases(
+        g,
+        RoundedBox(_, _), Ring(ratio(1, 2), ratio(1, 2), 4, true),
+        Frustum(a, b, n), Ring(a, b, n, false)
+    )
+}
+
+fn count(g: Geometry) -> Int
+{
+    12 * Ring_segments(ring(g))
+}
+
+fn angle(r: Ring, i: Int) -> Float64
+{
+    mul(pi(), ratio(i * 2, Ring_segments(r)))
+}
+
+fn corner(r: Ring, i: Int, top: Bool) -> Point
+{
+    let a = angle(r, i);
+    let scale = if top
+    {
+        Ring_top(r)
+    }
+    else
+    {
+        Ring_base(r)
+    };
+    let x = if Ring_square(r)
+    {
+        f(
+            if i % 4 < 2
+            {
+                1
+            }
+            else
+            {
+                -1
+            }
+        )
+    }
+    else
+    {
+        cos(a)
+    };
+    let z = if Ring_square(r)
+    {
+        f(
+            if i % 4 == 1 || i % 4 == 2
+            {
+                1
+            }
+            else
+            {
+                -1
+            }
+        )
+    }
+    else
+    {
+        sin(a)
+    };
+    Point(
+        mul(x, scale),
+        ratio(
+            if top
+            {
+                1
+            }
+            else
+            {
+                -1
+            },
+            2
+        ),
+        mul(z, scale)
+    )
+}
+
+fn vertex(a: F64Buffer, i: Int, p: Point, t: Float64) -> Unit
+{
+    let x = f64Set(a, i * 4, Point_x(p));
+    let y = f64Set(a, i * 4 + 1, Point_y(p));
+    let z = f64Set(a, i * 4 + 2, Point_z(p));
+    f64Set(a, i * 4 + 3, t)
+}
+
+fn triangle(a: F64Buffer, i: Int, p: Point, q: Point, r: Point, t: Float64) -> Unit
+{
+    let x = vertex(a, i, p, t);
+    let y = vertex(a, i + 1, q, t);
+    vertex(a, i + 2, r, t)
+}
+
+fn side(a: F64Buffer, r: Ring, i: Int) -> Unit
+{
+    let u = corner(r, i, true);
+    let v = corner(r, i + 1, true);
+    let x = corner(r, i, false);
+    let y = corner(r, i + 1, false);
+    let normal = if Ring_square(r)
+    {
+        angle(r, i)
+    }
+    else
+    {
+        add(angle(r, i), ratioAngle(r))
+    };
+    let shade = add(ratio(78, 100), mul(ratio(15, 100), sub(cos(normal), sin(normal))));
+    let first = triangle(a, 12 * i, u, v, x, shade);
+    let second = triangle(a, 12 * i + 3, x, y, v, shade);
+    let lid = triangle(a, 12 * i + 6, u, v, Point(f(0), Point_y(u), f(0)), ratio(108, 100));
+    triangle(a, 12 * i + 9, x, y, Point(f(0), Point_y(x), f(0)), ratio(55, 100))
+}
+
+fn ratioAngle(r: Ring) -> Float64
+{
+    div(pi(), f(Ring_segments(r)))
+}
+
+fn sides(a: F64Buffer, r: Ring, i: Int) -> F64Buffer
+{
+    let done = side(a, r, i);
+    if i + 1 == Ring_segments(r)
+    {
+        a
+    }
+    else
+    {
+        sides(a, r, i + 1)
+    }
+}
+
+fn mesh(g: Geometry) -> F64Buffer
+{
+    sides(f64New(4 * count(g)), ring(g), 0)
+}

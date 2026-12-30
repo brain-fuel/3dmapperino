@@ -1,0 +1,102 @@
+module AtlasFiniteChecks
+
+import LawFinite (
+    Domain,
+    Verdict,
+    Report,
+    passed,
+    equivalent,
+    idempotent,
+    leftInverse,
+    satisfies
+)
+import atlas (
+    cycle,
+    stops,
+    era,
+    Era,
+    update,
+    initial,
+    Action,
+    Atlas
+)
+
+export
+    main
+
+fn expected(i: Int) -> Int
+{
+    if i < 0
+    {
+        0
+    }
+    else
+    {
+        if i > 8
+        {
+            8
+        }
+        else
+        {
+            i
+        }
+    }
+}
+
+fn actual(i: Int) -> Int
+{
+    Atlas_period(update(initial(), Date(i)))
+}
+
+fn broken(i: Int) -> Int
+{
+    if i == 8
+    {
+        7
+    }
+    else
+    {
+        actual(i)
+    }
+}
+
+fn previous(i: Int) -> Int
+{
+    cycle(i, -1)
+}
+
+fn next(i: Int) -> Int
+{
+    cycle(i, 1)
+}
+
+fn ordered(i: Int) -> Bool
+{
+    Era_year(era(i)) < Era_year(era(i + 1))
+}
+
+fn atlasChecks() -> Bool
+{
+    let d = Domain(-4, 12);
+    let fault = equivalent(d, 17, expected, broken);
+    passed(equivalent(d, 17, expected, actual)) && passed(idempotent(d, 17, actual))
+        && passed(leftInverse(Domain(0, 2), 3, previous, next))
+        && passed(satisfies(Domain(0, stops() - 2), 8, ordered))
+        && cases(
+        Report_verdict(fault),
+        Counterexample(i, _, _, a, b), i == 8 && a == 8 && b == 7,
+        _, false
+    )
+}
+
+fn main() -> Int
+{
+    if atlasChecks()
+    {
+        42
+    }
+    else
+    {
+        0
+    }
+}

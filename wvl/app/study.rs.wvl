@@ -1,0 +1,281 @@
+module SiteStudy
+
+import Browser (
+    Float64,
+    f,
+    roundInt,
+    mul,
+    div
+)
+import DOM (
+    find,
+    setText,
+    setInt,
+    on,
+    subscribed,
+    width,
+    height,
+    focus,
+    setAttr
+)
+import Session (
+    put,
+    get,
+    sizeX,
+    sizeY
+)
+import Widgets (
+    button,
+    node,
+    panel,
+    link,
+    style,
+    pin,
+    show,
+    set,
+    cat,
+    small,
+    label
+)
+import atlas (
+    Site,
+    site
+)
+import SiteCamera (
+    Pose,
+    Lens,
+    reset,
+    resize,
+    orbit,
+    zoom
+)
+import StudyRenderer (
+    renderStudy,
+    releaseStudy
+)
+import AtlasDecode (
+    integer
+)
+
+export
+    open,
+    handle,
+    close
+
+fn content(i: Int) -> Bool
+{
+    let s = site(i);
+    let root = find("study");
+    let reset = setText(root, "") && show("study", true);
+    let canvas = node(root, "canvas", "model", "");
+    let size = pin(canvas, "0", "0") && style(canvas, "width", "100%") && style(
+        canvas,
+        "height",
+        "calc(100% - 166px)"
+    ) && style(canvas, "touch-action", "none") && style(canvas, "cursor", "grab") && label(
+        canvas,
+        Site_title(s)
+    );
+    let hook = subscribed(on(canvas, "pointerdown")) && subscribed(on(canvas, "pointermove")) &&
+        subscribed(on(canvas, "wheel"));
+    let back = button(root, "back", "‹  Back to atlas");
+    let place = panel(back) && pin(back, "14px", "14px") && style(back, "padding", "11px 16px");
+    let toolbar = node(root, "div", "orbit", "");
+    let tools = panel(toolbar) && style(toolbar, "position", "absolute") && style(
+        toolbar,
+        "right",
+        "14px"
+    ) && style(toolbar, "top", "14px");
+    let minus = button(toolbar, "out", "−");
+    let plus = button(toolbar, "in", "+");
+    let home = button(toolbar, "home", "Reset");
+    let hints = label(plus, "Zoom in") && label(minus, "Zoom out");
+    let body = node(root, "article", "evidence", "");
+    let position = panel(body) && pin(body, "50%", "auto") && style(
+        body,
+        "transform",
+        "translateX(-50%)"
+    ) && style(body, "bottom", "14px") && style(body, "width", "min(620px, calc(100% - 62px))") &&
+        style(body, "padding", "15px 18px") && style(body, "max-height", "40%") && style(
+        body,
+        "overflow",
+        "auto"
+    );
+    let title = node(body, "strong", "studyName", Site_title(s));
+    let heading = style(title, "font", "bold 23px Georgia");
+    let note = node(body, "p", "studyNote", Site_note(s));
+    let format = style(note, "font", "14px/1.45 system-ui") && style(note, "margin", "7px 0");
+    let url = if i == 2
+    {
+        Site_link(s)
+    }
+    else
+    {
+        cat("https://yourwordistruth.world/read/", Site_link(s))
+    };
+    let credit = link(body, cat(cat(Site_basis(s), " · "), Site_citation(s)), url);
+    let hint = node(root, "span", "orbitHint", "Drag to rotate  ·  Scroll to zoom");
+    let tip = pin(hint, "50%", "auto") && style(hint, "transform", "translateX(-50%)") && style(
+        hint,
+        "bottom",
+        "182px"
+    ) && style(hint, "font", "13px system-ui") && style(hint, "white-space", "nowrap");
+    focus(back)
+}
+
+fn ticks(x: Float64) -> Int
+{
+    roundInt(mul(x, f(1000000)))
+}
+
+fn read(k: Text) -> Float64
+{
+    div(f(get(k)), f(1000000))
+}
+
+fn restore(i: Int) -> Pose
+{
+    let p = reset(i);
+    Pose(Pose_target(p), Pose_radius(p), read("az"), read("polar"), read("scale"))
+}
+
+fn display(i: Int, p: Pose, l: Lens) -> Bool
+{
+    let saved = put("az", ticks(Pose_azimuth(p))) && put("polar", ticks(Pose_polar(p))) && put(
+        "scale",
+        ticks(Pose_zoom(p))
+    );
+    renderStudy(i, p, l) || set("orbitHint", "3D requires WebGL 2")
+}
+
+fn size(i: Int) -> Lens
+{
+    let e = find("model");
+    let w = roundInt(width(e));
+    let h = roundInt(height(e));
+    resize(
+        i,
+        if w < 1
+        {
+            1
+        }
+        else
+        {
+            w
+        },
+        if h < 1
+        {
+            1
+        }
+        else
+        {
+            h
+        }
+    )
+}
+
+fn fit(i: Int, p: Pose) -> Bool
+{
+    let l = size(i);
+    let canvas = setInt(find("model"), "width", Lens_width(l)) && setInt(
+        find("model"),
+        "height",
+        Lens_height(l)
+    );
+    display(i, p, l)
+}
+
+fn open(i: Int) -> Bool
+{
+    let shell = content(i);
+    put("turning", 0) && fit(i, reset(i))
+}
+
+fn close() -> Bool
+{
+    let release = releaseStudy();
+    let done = set("study", "") && show("study", false) && put("open", 0) && put("turning", 0);
+    focus(find("enter"))
+}
+
+fn down(x: Int, y: Int) -> Bool
+{
+    put("turning", 1) && put("sx", x) && put("sy", y)
+}
+
+fn drag(i: Int, p: Pose, l: Lens, x: Int, y: Int) -> Bool
+{
+    let pose = orbit(p, l, f(x - get("sx")), f(y - get("sy")));
+    down(x, y) && display(i, pose, l)
+}
+
+fn handle(kind: Text, id: Text, x: Float64, y: Float64, v: Text) -> Bool
+{
+    let i = get("site");
+    let p = restore(i);
+    let l = size(i);
+    if id == "back" || (kind == "keydown" && v == "Escape")
+    {
+        close()
+    }
+    else
+    {
+        if kind == "resize"
+        {
+            fit(i, p)
+        }
+        else
+        {
+            if kind == "pointerup" || kind == "pointercancel"
+            {
+                put("turning", 0)
+            }
+            else
+            {
+                if kind == "pointerdown"
+                {
+                    down(roundInt(x), roundInt(y))
+                }
+                else
+                {
+                    if kind == "pointermove"
+                    {
+                        get("turning") == 1 && drag(i, p, l, roundInt(x), roundInt(y))
+                    }
+                    else
+                    {
+                        if id == "home"
+                        {
+                            display(i, reset(i), l)
+                        }
+                        else
+                        {
+                            if id == "in" || id == "out" || kind == "wheel"
+                            {
+                                display(
+                                    i,
+                                    zoom(
+                                        p,
+                                        if id == "in" || integer(v) < 0
+                                        {
+                                            div(f(5), f(4))
+                                        }
+                                        else
+                                        {
+                                            div(f(4), f(5))
+                                        }
+                                    ),
+                                    l
+                                )
+                            }
+                            else
+                            {
+                                false
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

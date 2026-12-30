@@ -1,0 +1,126 @@
+module TerrainShader
+import RasterDSL (Expr, Kind, Binary, Unary, Tri, literal, symbol, xy, rgb, plus, minus, times, over, declare, assign, when, uniform, shader, early)
+export vertex, fragment
+
+// Emit a full-screen triangle. The vertex IDs are integer inputs. Its
+// corners are outside the clip box, covering it without a diagonal seam.
+fn cat(a: Text,b: Text) -> Text { text_concat(a,b) }
+fn join(a: Text,b: Text,c: Text) -> Text { cat(a,cat(b,c)) }
+fn n(a: Text) -> Expr { literal(a) }
+fn v(a: Text) -> Expr { symbol(a) }
+fn axis(i: Text) -> Expr {
+    Choose(Combine(Equal(),v("gl_VertexID"),n(i)),n("3."),n("-1."))
+}
+fn vertex() -> Text {
+    let p = Vec2(axis("1"),axis("2"));
+    shader(false,"",assign("gl_Position",QuadPosition(p,n("0."))))
+}
+fn inputs() -> Text {
+    let viewport = join(uniform(Pair(),"size"),uniform(Scalar(),"r"),uniform(Scalar(),"lon"));
+    let basis = cat(uniform(Scalar(),"c"),uniform(Scalar(),"s"));
+    let flags = cat(uniform(Quad(),"activeMap"),uniform(Pair(),"contour"));
+    let maps = join(uniform(Sampler(),"earth"),uniform(Sampler(),"east"),uniform(Sampler(),"land"));
+    let height = join(uniform(Sampler(),"judea"),uniform(Sampler(),"hills"),uniform(Sampler(),"detail"));
+    join(viewport,basis,join(flags,maps,height))
+}
+
+fn grain(pixel: Expr) -> Expr {
+    let seed = Combine(Dot(),pixel,xy(".06711056",".00583715"));
+    Apply(Fract(),times(n("52.982"),Apply(Fract(),seed)))
+}
+fn positive(value: Expr) -> Expr { Combine(Greater(),value,n("0.")) }
+fn atmosphere() -> Text {
+    let halo = Apply(Exp(),times(minus(n("1."),v("d")),n("3.")));
+    let blue = plus(rgb(".045",".11",".136"),times(rgb(".09",".15",".166"),halo));
+    let sky = plus(blue,times(n(".029"),v("grain")));
+    let stars = times(Combine(Step(),n(".9996"),v("grain")),n(".31"));
+    let output = assign("color",RGBA(plus(sky,stars),n("1.")));
+    when(Combine(Greater(),v("d"),n("1.")),cat(output,early()))
+}
+
+fn projection() -> Text {
+    let pixel = Field(v("gl_FragCoord"),"xy");
+    let dir = over(minus(pixel,times(v("size"),n(".5"))),v("r"));
+    let q = declare(Pair(),"q",dir);
+    let dist = declare(Scalar(),"d",Combine(Dot(),v("q"),v("q")));
+    let sky = cat(declare(Scalar(),"grain",grain(pixel)),atmosphere());
+    let depth = declare(Scalar(),"z",Apply(Root(),minus(n("1."),v("d"))));
+    let north = Field(v("q"),"y");
+    let lat = plus(times(north,v("c")),times(v("z"),v("s")));
+    let limited = declare(Scalar(),"lat",Blend(Clamp(),lat,n("-.996272"),n(".996272")));
+    let east = Combine(Angle(),Field(v("q"),"x"),minus(times(v("z"),v("c")),times(north,v("s"))));
+    let tau = n("6.28318530718");
+    let u = Apply(Fract(),plus(n(".5"),over(plus(v("lon"),east),tau)));
+    let y = minus(n(".5"),over(Apply(Mercator(),v("lat")),tau));
+    let coords = declare(Pair(),"m",Vec2(u,y));
+    join(q,dist,join(sky,depth,cat(limited,coords)))
+}
+
+fn border(point: Expr) -> Expr {
+    let x = Field(point,"x");
+    let y = Field(point,"y");
+    let first = Combine(Minimum(),x,y);
+    let last = Combine(Minimum(),minus(n("1."),x),minus(n("1."),y));
+    Blend(Smooth(),n("0."),n(".028"),Combine(Minimum(),first,last))
+}
+fn tex(map: Text,p: Expr) -> Expr { Field(Sample(v(map),p),"rgb") }
+fn tile(map: Text,component: Text,index: Text,origin: Expr,size: Expr) -> Text {
+    let uv = cat("p",index);
+    let weight = cat("fade",index);
+    let point = declare(Pair(),uv,over(minus(v("m"),origin),size));
+    let blend = times(Field(v("activeMap"),component),border(v(uv)));
+    let mix = Blend(Mix(),v("base"),tex(map,v(uv)),v(weight));
+    join(point,declare(Scalar(),weight,blend),when(positive(v(weight)),assign("base",mix)))
+}
+fn imagery() -> Text {
+    let initial = declare(Triple(),"base",tex("earth",v("m")));
+    let empty = Combine(Equal(),Field(v("activeMap"),"x"),n("0."));
+    let fallback = when(empty,assign("base",rgb(".19",".4",".46")));
+    // Tile bounds in normalized Web Mercator coordinates from levels.json.
+    let east = tile("east","y","0",xy(".5625",".3671875"),xy(".0859375",".0703125"));
+    let land = tile("land","z","1",xy(".587890625",".3984375"),xy(".0185546875",".015625"));
+    let judea = tile("judea","w","2",xy(".596923828125",".40576171875"),xy(".001953125",".002197265625"));
+    join(initial,fallback,join(east,land,judea))
+}
+
+// Red channel 0 denotes missing data. One unit of h is 100 metres.
+// Fade contours at the pixel footprint instead of aliasing narrow lines.
+fn lines(map: Text,point: Text,index: Text) -> Text {
+    let codeName = cat("sampleCode",index);
+    let heightName = cat("elevation",index);
+    let widthName = cat("footprint",index);
+    let sample = times(Field(Sample(v(map),v(point)),"r"),n("255."));
+    let height = over(minus(v(codeName),n("50.")),n("10."));
+    let width = Blend(Clamp(),Apply(Width(),v(heightName)),n(".01"),n("1."));
+    let code = declare(Scalar(),codeName,sample);
+    let h = declare(Scalar(),heightName,height);
+    let w = declare(Scalar(),widthName,width);
+    join(code,h,w)
+}
+fn mask(index: Text) -> Expr {
+    let code = v(cat("sampleCode",index));
+    let h = v(cat("elevation",index));
+    let w = v(cat("footprint",index));
+    let delta = Apply(Abs(),minus(Apply(Fract(),plus(h,n(".5"))),n(".5")));
+    let line = Blend(Smooth(),times(n(".15"),w),times(n("1.1"),w),delta);
+    let fade = Blend(Smooth(),n(".35"),n("1."),w);
+    let mask = times(minus(n("1."),line),minus(n("1."),fade));
+    Choose(Combine(Less(),code,n("1.")),n("0."),mask)
+}
+fn contours() -> Text {
+    let initial = cat(lines("hills","p1","1"),declare(Scalar(),"h",times(mask("1"),v("fade1"))));
+    let close = Blend(Mix(),v("h"),mask("2"),v("fade2"));
+    let refined = when(positive(Field(v("contour"),"y")),cat(lines("detail","p2","2"),assign("h",close)));
+    let shade = Blend(Mix(),v("base"),rgb(".205",".127",".064"),times(n(".47"),v("h")));
+    when(positive(Field(v("contour"),"x")),join(initial,refined,assign("base",shade)))
+}
+fn light() -> Text {
+    let center = plus(n(".78"),times(n(".22"),v("z")));
+    let west = minus(center,times(n(".09"),Field(v("q"),"x")));
+    let north = plus(west,times(n(".06"),Field(v("q"),"y")));
+    let rim = times(rgb(".23",".36",".44"),Combine(Power(),minus(n("1."),v("z")),n("4.")));
+    let shade = plus(times(v("base"),north),rim);
+    let noise = times(minus(v("grain"),n(".5")),n(".049"));
+    assign("color",RGBA(plus(shade,noise),n("1.")))
+}
+fn fragment() -> Text { shader(true,inputs(),join(projection(),imagery(),cat(contours(),light()))) }

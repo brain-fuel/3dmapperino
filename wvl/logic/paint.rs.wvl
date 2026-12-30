@@ -1,0 +1,49 @@
+module AtlasPaint
+import atlas (Atlas, Camera, Layers, Road, Selection, road, roadInk, visibleRoad, paint)
+export WayPart, Stroke, RoadPass, BorderPass, way, roadVisible, roadPass, borderPass, comparisonPass, chooseRoad, compare, hitWidth
+
+// Width and alpha use thousandths. Dash lengths are CSS pixels. Keep
+// multipart provenance alongside the projected geometry, including missing
+// follows IDs represented as the empty string.
+struct WayPart { kind: Road, legend: Text, part: Int, source: Text, follows: Text }
+struct Stroke { color: Text, width: Int, opacity: Int, dash: Int, gap: Int }
+struct RoadPass { shown: Bool, under: Stroke, line: Stroke }
+struct BorderPass { fill: Text, alpha: Int, under: Stroke, line: Stroke }
+fn way(legend: Text, part: Int, source: Text, follows: Text) -> WayPart requires { part >= 0 } {
+    WayPart(road(legend,part),legend,part,source,follows)
+}
+fn roadVisible(m: Atlas) -> Bool {
+    Layers_roads(Atlas_layers(m)) && Camera_zoom(Atlas_camera(m)) >= 3400000000
+}
+fn kindId(kind: Road) -> Int { cases(kind,ViaMaris(),0,International(),1,Regional(),2) }
+fn roadPass(m: Atlas, kind: Road) -> RoadPass {
+    let active = cases(Atlas_selected(m),Way(r),kindId(r) == kindId(kind),_,false);
+    let faded = !active && cases(Atlas_selected(m),Way(r),true,_,false);
+    let opacity = if faded { 380 } else { 940 };
+    let width = if active { 3800 } else { cases(kind,ViaMaris(),2200,International(),1700,Regional(),1250) };
+    let ink = if active { "#8f2512" } else { roadInk(kind) };
+    let dashed = kindId(kind) == 2;
+    let line = Stroke(ink,width,opacity,if dashed { 2 } else { 0 },if dashed { 4 } else { 0 });
+    RoadPass(roadVisible(m) && visibleRoad(Atlas_layers(m),kind),Stroke("#fff0c9",width+2200,opacity,0,0),line)
+}
+// Canvas hit tests may return multiple classes. Choose the topmost visible class.
+fn chooseRoad(m: Atlas, via: Bool, international: Bool, regional: Bool) -> Selection {
+    if !roadVisible(m) { Nothing() }
+    else { if via { Way(ViaMaris()) }
+    else { if international { Way(International()) }
+    else { if regional && visibleRoad(Atlas_layers(m),Regional()) { Way(Regional()) }
+    else { Nothing() } } } }
+}
+fn hitWidth() -> Int { 14 }
+fn borderPass(id: Text, context: Bool, radiusMilli: Int) -> BorderPass {
+    let narrow = radiusMilli < 2000000;
+    let dash = if context { 4 } else { 0 };
+    let gap = if context { 5 } else { 0 };
+    let under = Stroke("#fff4ca",if narrow { 1000 } else { 3000 },670,dash,gap);
+    let line = Stroke("#57371f",if narrow { 700 } else { 1350 },if context { 650 } else { 850 },dash,gap);
+    BorderPass(paint(id),if context { 280 } else { 460 },under,line)
+}
+fn compare(m: Atlas, context: Bool) -> Bool {
+    Layers_borders(Atlas_layers(m)) && !context && Atlas_compare(m) >= 0 && Atlas_compare(m) != Atlas_period(m)
+}
+fn comparisonPass() -> Stroke { Stroke("#5b2144",2400,950,8,5) }

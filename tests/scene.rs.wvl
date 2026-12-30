@@ -1,0 +1,173 @@
+module SiteChecks
+
+import Browser (
+    Float64,
+    F64Buffer,
+    f,
+    f64Get,
+    f64Len,
+    sub,
+    div,
+    lt,
+    le
+)
+import SitePieces (
+    Part,
+    Parts,
+    pieces
+)
+import SiteInstances (
+    Batch,
+    Batches,
+    batches
+)
+import SiteCamera (
+    Point3,
+    Pose,
+    Lens,
+    Camera,
+    Screen,
+    Action,
+    project,
+    zoomAt,
+    reset,
+    resize
+)
+import SiteView (
+    Model,
+    Draw,
+    openSite,
+    frame,
+    update,
+    press,
+    move,
+    release,
+    scroll,
+    closeSite,
+    alive
+)
+
+export
+    checkScene
+
+// Only host numerical primitives are needed to replay these checks. The
+// graphics context and the Three backend are unnecessary.
+fn near(x: Float64, y: Float64) -> Bool
+{
+    let d = sub(x, y);
+    let eps = div(f(1), f(1000000));
+    lt(d, eps) && lt(sub(f(0), d), eps)
+}
+
+fn rgb(x: Float64) -> Bool
+{
+    le(f(0), x) && le(x, f(1))
+}
+
+fn valid(m: F64Buffer, c: F64Buffer, i: Int) -> Bool
+{
+    let start = 16 * i;
+    let color = 3 * i;
+    lt(f(0), f64Get(m, start)) && lt(f(0), f64Get(m, start + 5)) && lt(f(0), f64Get(m, start + 10))
+        && near(f64Get(m, start + 15), f(1)) && rgb(f64Get(c, color)) && rgb(f64Get(c, color + 1))
+        && rgb(f64Get(c, color + 2))
+}
+
+fn range(m: F64Buffer, c: F64Buffer, lo: Int, hi: Int) -> Bool
+{
+    let mid = (lo + hi) / 2;
+    if hi - lo <= 1
+    {
+        valid(m, c, lo)
+    }
+    else
+    {
+        range(m, c, lo, mid) && range(m, c, mid, hi)
+    }
+}
+
+fn group(b: Batch, expected: Int) -> Bool
+{
+    let m = Batch_matrices(b);
+    let c = Batch_rgb(b);
+    Batch_count(b) == expected && f64Len(m) == expected * 16 && f64Len(c) == expected * 3 && range(
+        m,
+        c,
+        0,
+        expected
+    )
+}
+
+fn house(p: Part) -> Bool
+{
+    near(Part_width(p), f(60)) && near(Part_height(p), f(30)) && near(Part_depth(p), f(20))
+}
+
+fn containsHouse(rows: Parts, lo: Int, hi: Int) -> Bool
+{
+    let mid = (lo + hi) / 2;
+    if hi - lo <= 1
+    {
+        house(Parts_get(rows, lo))
+    }
+    else
+    {
+        containsHouse(rows, lo, mid) || containsHouse(rows, mid, hi)
+    }
+}
+
+fn temple() -> Bool
+{
+    let rows = pieces(0);
+    let b = batches(rows);
+    Parts_len(rows) == 814 && containsHouse(rows, 0, Parts_len(rows)) && Batches_len(b) == 4 &&
+        group(Batches_get(b, 0), 769) && group(Batches_get(b, 1), 18) && group(Batches_get(b, 2), 3)
+        && group(Batches_get(b, 3), 24)
+}
+
+fn court() -> Bool
+{
+    let rows = pieces(1);
+    let b = batches(rows);
+    Parts_len(rows) == 348 && Batches_len(b) == 3 && group(Batches_get(b, 0), 204) && group(
+        Batches_get(b, 1),
+        143
+    ) && group(Batches_get(b, 2), 1)
+}
+
+fn gate() -> Bool
+{
+    let rows = pieces(2);
+    let b = batches(rows);
+    Parts_len(rows) == 516 && Batches_len(b) == 1 && group(Batches_get(b, 0), 516)
+}
+
+fn anchor(site: Int, w: Int, h: Int) -> Bool
+{
+    let l = resize(site, w, h);
+    let p = reset(site);
+    let point = Point3(f(16), f(12), f(-9));
+    let before = project(p, l, point);
+    let after = project(zoomAt(p, l, f(4), Screen_x(before), Screen_y(before)), l, point);
+    near(Screen_x(before), Screen_x(after)) && near(Screen_y(before), Screen_y(after))
+}
+
+fn gestures() -> Bool
+{
+    let m = openSite(0, 820, 610);
+    let a = press(press(m, 3, f(200), f(220), false), 5, f(300), f(220), false);
+    let b = move(a, 5, f(400), f(220));
+    let c = release(release(b, 3), 5);
+    let d = update(scroll(c, f(40), 0, false, f(200), f(220)), Home());
+    let closed = closeSite(d);
+    near(Draw_zoom(frame(b)), f(2)) && near(Draw_zoom(frame(d)), f(1)) && near(
+        Point3_x(Draw_position(frame(d))),
+        f(190)
+    ) && !alive(update(closed, Zoom(f(2))))
+}
+
+fn checkScene() -> Bool
+{
+    temple() && court() && gate() && gestures() && anchor(0, 1440, 900) && anchor(1, 360, 640) &&
+        anchor(2, 700, 420)
+}

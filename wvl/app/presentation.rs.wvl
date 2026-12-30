@@ -1,0 +1,582 @@
+module Presentation
+
+import DOM (
+    Element,
+    find,
+    setText,
+    setAttr,
+    setInt,
+    attr,
+    canvas,
+    fit,
+    pixelRatio,
+    clear,
+    on,
+    setValue
+)
+import UI (
+    decimal
+)
+import Browser (
+    f,
+    roundInt
+)
+import Widgets (
+    node,
+    button,
+    label,
+    style,
+    pin,
+    cat,
+    join,
+    px,
+    paper,
+    ink,
+    show,
+    set,
+    small,
+    toggle
+)
+import Session (
+    sizeX,
+    sizeY,
+    remember,
+    field,
+    put
+)
+import AtlasMap (
+    MapModel,
+    Places,
+    Lookup,
+    selected,
+    query
+)
+import AtlasSearch (
+    Hits,
+    siteOrdinal,
+    roadMatch
+)
+import AtlasGazetteer (
+    Entry,
+    Entries
+)
+import AtlasLayout (
+    Labels,
+    Label,
+    measuring
+)
+import AtlasOverlay (
+    Overlay,
+    Readout,
+    Scale
+)
+import MapInk (
+    paintMap
+)
+import AtlasGeometry (
+    Geometry
+)
+import Elevation (
+    Heights
+)
+import AtlasRaster (
+    Range
+)
+import atlas (
+    Atlas,
+    Site,
+    Selection,
+    Road,
+    site,
+    roadName,
+    roadDescription
+)
+
+export
+    present,
+    results,
+    dismiss,
+    roadId,
+    starts,
+    tail,
+    entry
+
+fn starts(s: Text, p: Text) -> Bool
+{
+    text_len(s) >= text_len(p) && text_slice(s, 0, text_len(p)) == p
+}
+
+fn tail(s: Text, n: Int) -> Text
+{
+    text_slice(s, n, text_len(s))
+}
+
+fn entry(m: MapModel, i: Int) -> Entry
+{
+    Entries_get(Places_entries(MapModel_places(m)), i)
+}
+
+fn halo(e: Element) -> Bool
+{
+    style(e, "text-shadow", "0 0 2px #fff8da,0 0 3px #fff8da,0 0 5px #fff8da,0 0 7px #fff8da")
+}
+
+fn region(e: Element, a: Label, narrow: Bool) -> Bool
+{
+    let k = Label_style(a);
+    let large = k == "region territory kingdom";
+    let water = k == "region sea" || k == "region water";
+    let via = Label_key(a) == "@via";
+    let size = if large || k == "region sea"
+    {
+        if narrow
+        {
+            15
+        }
+        else
+        {
+            21
+        }
+    }
+    else
+    {
+        if narrow
+        {
+            11
+        }
+        else
+        {
+            14
+        }
+    };
+    let font = join(
+        if water || via
+        {
+            "italic "
+        }
+        else
+        {
+            "bold "
+        },
+        px(size),
+        " Georgia"
+    );
+    let face = style(e, "font", font) && style(
+        e,
+        "letter-spacing",
+        if large
+        {
+            "0.18em"
+        }
+        else
+        {
+            "0.08em"
+        }
+    );
+    let hue = style(
+        e,
+        "color",
+        if via
+        {
+            "#8b3318"
+        }
+        else
+        {
+            if water
+            {
+                "#174962"
+            }
+            else
+            {
+                "#58371e"
+            }
+        }
+    );
+    let road = via && style(e, "pointer-events", "auto") && style(e, "cursor", "pointer");
+    style(e, "transform", join("translate(-50%,-50%) rotate(", decimal(Label_angle(a)), "deg)"))
+}
+
+fn place(e: Element, a: Label, narrow: Bool) -> Bool
+{
+    let k = Label_style(a);
+    let west = starts(k, "place west") || starts(k, "place major west");
+    let selected = text_len(k) >= 6 && tail(k, text_len(k) - 6) == "chosen";
+    let big = starts(k, "place major");
+    let icon = Label_icon(a);
+    let site = icon != "" && icon != "pin";
+    let size = if narrow
+    {
+        if selected
+        {
+            16
+        }
+        else
+        {
+            12
+        }
+    }
+    else
+    {
+        if selected
+        {
+            21
+        }
+        else
+        {
+            if big
+            {
+                17
+            }
+            else
+            {
+                14
+            }
+        }
+    };
+    let marker = node(
+        e,
+        "span",
+        "",
+        if site
+        {
+            if icon == "tent"
+            {
+                "△"
+            }
+            else
+            {
+                if icon == "gate"
+                {
+                    "Π"
+                }
+                else
+                {
+                    "▥"
+                }
+            }
+        }
+        else
+        {
+            ""
+        }
+    );
+    let radius = if site || selected
+    {
+        if narrow
+        {
+            10
+        }
+        else
+        {
+            13
+        }
+    }
+    else
+    {
+        if big
+        {
+            5
+        }
+        else
+        {
+            4
+        }
+    };
+    let dot = pin(
+        marker,
+        if west
+        {
+            "100%"
+        }
+        else
+        {
+            "0"
+        },
+        "50%"
+    ) && style(marker, "transform", "translate(-50%,-50%)") && style(
+        marker,
+        "width",
+        px(radius * 2)
+    ) && style(marker, "height", px(radius * 2)) && style(marker, "border-radius", "50%") && style(
+        marker,
+        "background",
+        if selected
+        {
+            "#9b4021"
+        }
+        else
+        {
+            ink()
+        }
+    ) && style(marker, "border", "2px solid #fff9e5");
+    let color = style(marker, "color", paper()) && style(marker, "text-shadow", "none") && style(
+        marker,
+        "font",
+        join("bold ", px(radius + 3), " system-ui")
+    ) && style(marker, "line-height", px(radius * 2));
+    let text = style(e, "font", join("bold ", px(size), " Georgia")) && style(
+        e,
+        "color",
+        if selected
+        {
+            "#6f250e"
+        }
+        else
+        {
+            "#132e2b"
+        }
+    );
+    let click = style(e, "pointer-events", "auto") && style(e, "cursor", "pointer");
+    style(e, "padding", cat("4px ", px(radius + 5))) && style(
+        e,
+        "transform",
+        if west
+        {
+            "translate(-100%,-50%)"
+        }
+        else
+        {
+            "translateY(-50%)"
+        }
+    )
+}
+
+fn badge(e: Element, a: Label, narrow: Bool, measure: Bool) -> Bool
+{
+    let p = pin(e, px(Label_x(a) / 1000), px(Label_y(a) / 1000));
+    let k = setAttr(e, "class", Label_style(a)) && style(e, "white-space", "nowrap") && style(
+        e,
+        "border",
+        "0"
+    ) && style(e, "background", "transparent") && style(e, "padding", "0") && halo(e);
+    let isArea = starts(Label_key(a), "@");
+    let data = if isArea
+    {
+        region(e, a, narrow)
+    }
+    else
+    {
+        place(e, a, narrow)
+    };
+    !measure || style(e, "pointer-events", "none")
+}
+
+fn badges(parent: Element, a: Labels, i: Int, narrow: Bool, measure: Bool) -> Bool
+{
+    if i == Labels_len(a)
+    {
+        true
+    }
+    else
+    {
+        make(parent, Labels_get(a, i), narrow, measure) && badges(parent, a, i + 1, narrow, measure)
+    }
+}
+
+fn make(parent: Element, a: Label, narrow: Bool, measure: Bool) -> Bool
+{
+    let key = Label_key(a);
+    let id = cat("pin-", key);
+    let e = if starts(key, "@") && key != "@via"
+    {
+        node(parent, "span", id, Label_name(a))
+    }
+    else
+    {
+        button(parent, id, Label_name(a))
+    };
+    badge(e, a, narrow, measure)
+}
+
+fn inspect(e: Element, title: Text, subtitle: Text, action: Text, buttonText: Text) -> Bool
+{
+    let h = node(e, "strong", "title", title);
+    let t = node(e, "div", "subtitle", subtitle);
+    let b = button(e, action, buttonText);
+    let formatting = style(h, "font", "bold clamp(17px, 3vw, 22px) Georgia") && style(
+        t,
+        "font",
+        "12px system-ui"
+    ) && style(t, "margin", "4px 0 7px");
+    style(b, "padding", "7px 11px") && toggle(action, true)
+}
+
+fn study(parent: Element, i: Int) -> Bool
+{
+    let image = node(parent, "div", "art", "");
+    let picture = style(image, "background-image", "url(/sites.webp)") && style(
+        image,
+        "background-size",
+        "100% auto"
+    ) && style(image, "background-position", join("center ", decimal(i * 50), "%")) && style(
+        image,
+        "mix-blend-mode",
+        "multiply"
+    ) && style(image, "width", "clamp(62px, 19vw, 100px)") && style(image, "aspect-ratio", "1") &&
+        style(image, "flex-shrink", "0");
+    let box = node(parent, "div", "description", "");
+    let s = site(i);
+    let details = inspect(box, Site_title(s), Site_citation(s), "enter", "Explore in 3D");
+    let next = button(box, "cycle", "›");
+    label(next, "Next site")
+}
+
+fn ordinary(parent: Element, e: Entry) -> Bool
+{
+    let box = node(parent, "div", "description", "");
+    let citation = join(decimal(Entry_count(e)), " references  ·  ", Entry_verse(e));
+    inspect(box, Entry_name(e), citation, "center", "Zoom to place")
+}
+
+fn named(parent: Element, m: MapModel, id: Text) -> Bool
+{
+    let i = siteOrdinal(id);
+    if i >= 0
+    {
+        study(parent, i)
+    }
+    else
+    {
+        selected(m) >= 0 && ordinary(parent, entry(m, selected(m)))
+    }
+}
+
+fn corridor(parent: Element, r: Road) -> Bool
+{
+    let box = node(parent, "div", "description", "");
+    inspect(box, roadName(r), roadDescription(r), "roadDate", "View AD 30")
+}
+
+fn card(m: MapModel) -> Bool
+{
+    let parent = find("card");
+    let reset = setText(parent, "");
+    let content = cases(
+        Atlas_selected(MapModel_state(m)),
+        Nothing(), true,
+        Place(id), named(parent, m, id),
+        Way(r), corridor(parent, r)
+    );
+    let close = button(parent, "close", "×");
+    label(close, "Clear selection") && style(close, "margin-left", "auto") && style(
+        close,
+        "align-self",
+        "flex-start"
+    ) && style(close, "font-size", "18px")
+}
+
+fn readout(r: Readout) -> Text
+{
+    cases(
+        r,
+        Off(), "",
+        ChooseFirst(), "  Select the first point  ",
+        ChooseSecond(_), "  Select the second point  ",
+        Distance(k, m, _, _, _, heights), cat(
+            join(cat("  ", decimal(roundInt(k))), " km  ·  ", cat(decimal(roundInt(m)), " mi  ")),
+            altitude(heights)
+        )
+    )
+}
+
+fn scale(s: Scale) -> Bool
+{
+    let n = Scale_metres(s);
+    set(
+        "scale",
+        if n < 1000
+        {
+            cat(decimal(n), " m")
+        }
+        else
+        {
+            cat(decimal(n / 1000), " km")
+        }
+    ) && style(find("scale"), "width", px(roundInt(Scale_pixels(s))))
+}
+
+fn present(m: MapModel, g: Geometry, h: Heights) -> Bool
+{
+    let c = canvas(find("map"));
+    let reset = fit(c, f(sizeX()), f(sizeY()), pixelRatio()) && clear(c) && set("labels", "");
+    let o = paintMap(c, m, g, h);
+    let state = MapModel_state(m);
+    let data = badges(find("labels"), Overlay_labels(o), 0, small(sizeX()), measuring(state));
+    let legend = set("notice", readout(Overlay_readout(o))) && scale(Overlay_scale(o));
+    card(m)
+}
+
+fn roadId(r: Road) -> Text
+{
+    cases(r, ViaMaris(), "via", International(), "international", Regional(), "regional")
+}
+
+fn result(id: Text, title: Text) -> Bool
+{
+    let e = button(find("results"), id, title);
+    let first = field("first") != "" || remember("first", id);
+    style(e, "text-align", "left")
+}
+
+fn offer(r: Road, q: Text) -> Bool
+{
+    !roadMatch(r, q) || result(roadId(r), cat(roadName(r), "  ·  AD 30"))
+}
+
+fn list(m: MapModel, h: Hits, i: Int) -> Bool
+{
+    if i == Hits_len(h)
+    {
+        true
+    }
+    else
+    {
+        item(m, Hits_get(h, i)) && list(m, h, i + 1)
+    }
+}
+
+fn item(m: MapModel, id: Text) -> Bool
+{
+    let e = entry(m, lookup(m, id));
+    let siteIndex = siteOrdinal(id);
+    let hint = if siteIndex >= 0
+    {
+        Site_title(site(siteIndex))
+    }
+    else
+    {
+        Entry_verse(e)
+    };
+    result(cat("go-", id), join(Entry_name(e), " · ", hint))
+}
+
+fn lookup(m: MapModel, id: Text) -> Int
+{
+    Lookup_get(Places_byId(MapModel_places(m)), id)
+}
+
+fn results(m: MapModel, q: Text) -> Bool
+{
+    let reset = set("results", "") && remember("first", "");
+    let choices = list(m, query(m, q), 0) && offer(ViaMaris(), q) && offer(International(), q) &&
+        offer(Regional(), q);
+    let empty = field("first") != "" || set("results", "No matches");
+    show("results", true)
+}
+
+fn dismiss() -> Bool
+{
+    show("results", false) && show("options", false) && setValue(find("search"), "") && remember(
+        "first",
+        ""
+    )
+}
+
+fn altitude(r: Range) -> Text
+{
+    cases(
+        r,
+        Empty(), "",
+        Span(low, high, _), join(cat("·  ", decimal(low)), "–", cat(decimal(high), " m  "))
+    )
+}

@@ -1,0 +1,29 @@
+module PlaneRegression
+
+import DOM (
+    find,
+    setText
+)
+import RasterChecks (
+    sampling,
+    filters,
+    distances,
+    palette
+)
+
+export
+    main
+
+fn main() -> Bool
+{
+    let ok = sampling() && filters() && distances() && palette();
+    let result = if ok
+    {
+        "Plane checks passed"
+    }
+    else
+    {
+        "Plane checks failed"
+    };
+    setText(find("app"), result) && ok
+}

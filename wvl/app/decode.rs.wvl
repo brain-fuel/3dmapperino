@@ -1,0 +1,82 @@
+module AtlasDecode
+
+import Browser (
+    F64Buffer,
+    f,
+    f64New,
+    f64Set
+)
+import AtlasPaths (
+    packLine
+)
+
+export
+    line,
+    integer
+
+// Split spans before indexing. The current web backend materializes a
+// Unicode scalar array at each text_at, even for ASCII-only input.
+fn digits(s: Text, i: Int, end: Int, n: Int) -> Int
+{
+    let d = if i == end
+    {
+        -1
+    }
+    else
+    {
+        char_code(text_at(s, i)) - 48
+    };
+    if d < 0 || d > 9
+    {
+        n
+    }
+    else
+    {
+        digits(s, i + 1, end, n * 10 + d)
+    }
+}
+
+fn integer(s: Text) -> Int
+{
+    if text_len(s) > 0 && text_at(s, 0) == char_of(45)
+    {
+        -digits(s, 1, text_len(s), 0)
+    }
+    else
+    {
+        digits(s, 0, text_len(s), 0)
+    }
+}
+
+fn unpack(s: Text, a: F64Buffer, start: Int, n: Int) -> Unit
+{
+    let k = n / 2;
+    let left = if n == 1
+    {
+        f64Set(a, start, f(digits(s, 0, 6, 0)))
+    }
+    else
+    {
+        unpack(text_slice(s, 0, k * 6), a, start, k)
+    };
+    if n == 1
+    {
+        left
+    }
+    else
+    {
+        unpack(text_slice(s, k * 6, n * 6), a, start + k, n - k)
+    }
+}
+
+fn line(s: Text) -> F64Buffer
+    requires
+    {
+        text_len(s) > 0 && text_len(s) % 12 == 0
+    }
+{
+    let n = text_len(s) / 6;
+    let a = f64New(n);
+    let written = unpack(s, a, 0, n);
+    packLine(a, 10000)
+}

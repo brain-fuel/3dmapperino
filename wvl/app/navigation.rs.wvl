@@ -1,0 +1,240 @@
+module Navigation
+
+import Browser (
+    Float64,
+    f,
+    sub,
+    div,
+    mul,
+    add,
+    sqrt,
+    lt
+)
+import DOM (
+    find
+)
+import DOMEvents (
+    Event,
+    PointerData,
+    Modifiers,
+    KeyData,
+    WheelUnit,
+    WheelData,
+    current,
+    capture,
+    cancel
+)
+import AtlasMap (
+    MapModel,
+    milli
+)
+import AtlasGeo (
+    Pixel,
+    clamp
+)
+import AtlasInteraction (
+    Response
+)
+import PageActions (
+    moveBy,
+    wheelAt,
+    resizeMap,
+    double
+)
+import Session (
+    sizeX,
+    sizeY
+)
+
+export
+    Fingers,
+    MotionStep,
+    pressPoint,
+    releasePoint,
+    drag,
+    scroll,
+    resized,
+    twice,
+    modified
+
+struct Contact
+{
+    id: Int,
+    at: Pixel
+}
+
+enum Fingers
+{
+    Free,
+    One(a: Contact),
+    Two(a: Contact, b: Contact)
+}
+
+struct MotionStep
+{
+    fingers: Fingers,
+    action: Response
+}
+
+fn pointer(kind: Text, id: Text, x: Float64, y: Float64) -> Int
+{
+    cases(current(kind, id, x, y, ""), Pointer(_, _, d), PointerData_id(d), _, -1)
+}
+
+fn pressPoint(a: Fingers, id: Text, x: Float64, y: Float64) -> Fingers
+{
+    let n = pointer("pointerdown", id, x, y);
+    let active = capture(find(id), n);
+    let p = Contact(n, Pixel(x, y));
+    cases(
+        a,
+        Free(), One(p),
+        One(b), if Contact_id(b) == n
+        {
+            One(p)
+        }
+        else
+        {
+            Two(b, p)
+        },
+        _, a
+    )
+}
+
+fn releasePoint(a: Fingers, kind: Text) -> Fingers
+{
+    let n = pointer(kind, "window", f(0), f(0));
+    cases(
+        a,
+        Free(), a,
+        One(b), if Contact_id(b) == n
+        {
+            Free()
+        }
+        else
+        {
+            a
+        },
+        Two(b, c), if Contact_id(b) == n
+        {
+            One(c)
+        }
+        else
+        {
+            if Contact_id(c) == n
+            {
+                One(b)
+            }
+            else
+            {
+                a
+            }
+        }
+    )
+}
+
+fn midpoint(a: Pixel, b: Pixel) -> Pixel
+{
+    Pixel(div(add(Pixel_x(a), Pixel_x(b)), f(2)), div(add(Pixel_y(a), Pixel_y(b)), f(2)))
+}
+
+fn span(a: Pixel, b: Pixel) -> Float64
+{
+    let dx = sub(Pixel_x(a), Pixel_x(b));
+    let dy = sub(Pixel_y(a), Pixel_y(b));
+    sqrt(add(mul(dx, dx), mul(dy, dy)))
+}
+// For successive contacts log2(new/old) = 2 atanh(t) / ln(2).
+// Clamp large jumps after a suspended frame to a single zoom step.
+fn pinch(a: Float64, b: Float64) -> Float64
+{
+    let t = div(sub(b, a), add(a, b));
+    let delta = mul(mul(t, div(f(288539), f(100000))), add(f(1), div(mul(t, t), f(3))));
+    if lt(a, f(3)) || lt(b, f(3))
+    {
+        f(0)
+    }
+    else
+    {
+        clamp(delta, f(-1), f(1))
+    }
+}
+
+fn step(m: MapModel, g: Fingers, a: Pixel, b: Pixel, z: Float64) -> MotionStep
+{
+    MotionStep(g, moveBy(m, b, sub(Pixel_x(b), Pixel_x(a)), sub(Pixel_y(b), Pixel_y(a)), z))
+}
+
+fn pair(m: MapModel, a: Contact, b: Contact, p: Contact) -> MotionStep
+{
+    let old = Contact_at(a);
+    let fixed = Contact_at(b);
+    let moved = Contact_at(p);
+    step(
+        m,
+        Two(p, b),
+        midpoint(old, fixed),
+        midpoint(moved, fixed),
+        pinch(span(old, fixed), span(moved, fixed))
+    )
+}
+
+fn drag(m: MapModel, g: Fingers, x: Float64, y: Float64) -> MotionStep
+{
+    let n = pointer("pointermove", "map", x, y);
+    let p = Contact(n, Pixel(x, y));
+    cases(
+        g,
+        One(a), step(m, One(p), Contact_at(a), Contact_at(p), f(0)),
+        Two(a, b), if Contact_id(a) == n
+        {
+            pair(m, a, b, p)
+        }
+        else
+        {
+            pair(m, b, a, p)
+        },
+        Free(), step(m, g, Contact_at(p), Contact_at(p), f(0))
+    )
+}
+
+fn scroll(m: MapModel, p: Pixel, v: Text) -> Response
+{
+    let e = current("wheel", "map", Pixel_x(p), Pixel_y(p), v);
+    let stop = cancel();
+    cases(
+        e,
+        Wheel(_, w), wheelAt(
+            m,
+            p,
+            milli(WheelData_dy(w)),
+            cases(WheelData_unit(w), Pixels(), 0, Lines(), 1, Pages(), 2),
+            Modifiers_control(WheelData_keys(w))
+        ),
+        _, wheelAt(m, p, 0, 0, false)
+    )
+}
+
+fn special(keys: Modifiers) -> Bool
+{
+    Modifiers_meta(keys) || Modifiers_alt(keys) || Modifiers_control(keys)
+}
+
+fn modified(v: Text) -> Bool
+{
+    cases(
+        current("keydown", "window", f(0), f(0), v),
+        Keyboard(_, _, d), KeyData_composing(d) || special(KeyData_keys(d)),
+        _, false
+    )
+}
+
+fn resized(m: MapModel) -> Response
+{
+    resizeMap(m, sizeX(), sizeY())
+}
+
+fn twice(m: MapModel, p: Pixel) -> Response
+{
+    double(m, p)
+}

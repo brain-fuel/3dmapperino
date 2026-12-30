@@ -1,0 +1,634 @@
+module RasterPlane
+
+import Browser (
+    Float64,
+    F64Buffer,
+    U8Buffer,
+    f,
+    lt,
+    le,
+    add,
+    sub,
+    mul,
+    div,
+    sqrt,
+    floorInt,
+    roundInt,
+    f64Len,
+    f64New,
+    f64Get,
+    f64Set,
+    u8Len,
+    u8New,
+    u8Set,
+    u8Get
+)
+
+export
+    Plane,
+    Gradient,
+    Filter,
+    PixelFunction,
+    view,
+    valid,
+    crop,
+    at,
+    generate,
+    contiguous,
+    convolve,
+    gradient,
+    resample,
+    distanceTransform,
+    colorize,
+    over
+
+// Strides count samples, not bytes. Views and crops share storage. All
+// operations producing a new image allocate a contiguous output plane.
+struct Plane
+{
+    data: F64Buffer,
+    width: Int,
+    height: Int,
+    start: Int,
+    stride: Int
+}
+
+struct Gradient
+{
+    dx: Plane,
+    dy: Plane
+}
+
+enum Filter
+{
+    Nearest,
+    Bilinear
+}
+
+type PixelFunction = fn(Int, Int) -> Float64
+
+type Visit = fn(Int) -> Unit
+
+struct Scan
+{
+    source: F64Buffer,
+    origin: Int,
+    step: Int,
+    sites: F64Buffer,
+    limits: F64Buffer
+}
+
+struct Palette
+{
+    table: U8Buffer,
+    low: Float64,
+    scale: Float64
+}
+
+fn dims(w: Int, h: Int) -> Bool
+{
+    w > 0 && h > 0 && w <= 16777216 && h <= 16777216 && w * h <= 67108864
+}
+
+fn valid(p: Plane) -> Bool
+{
+    let n = f64Len(Plane_data(p));
+    let w = Plane_width(p);
+    let h = Plane_height(p);
+    let offset = Plane_start(p);
+    dims(w, h) && offset >= 0 && offset <= n - w && Plane_stride(p) >= w
+        && h - 1 <= (n - offset - w) / Plane_stride(p)
+}
+
+fn view(data: F64Buffer, w: Int, h: Int, start: Int, stride: Int) -> Plane
+{
+    Plane(data, w, h, start, stride)
+}
+
+fn crop(p: Plane, x: Int, y: Int, w: Int, h: Int) -> Plane
+    requires
+    {
+        valid(p) && dims(w, h) && x >= 0 && y >= 0 && x <= Plane_width(p) - w
+            && y <= Plane_height(p) - h
+    }
+{
+    Plane(Plane_data(p), w, h, Plane_start(p) + y * Plane_stride(p) + x, Plane_stride(p))
+}
+
+fn at(p: Plane, x: Int, y: Int) -> Float64
+    requires
+    {
+        valid(p) && x >= 0 && y >= 0 && x < Plane_width(p) && y < Plane_height(p)
+    }
+{
+    load(p, x, y)
+}
+
+fn load(p: Plane, x: Int, y: Int) -> Float64
+{
+    f64Get(Plane_data(p), Plane_start(p) + y * Plane_stride(p) + x)
+}
+
+fn clamp(i: Int, n: Int) -> Int
+{
+    if i < 0
+    {
+        0
+    }
+    else
+    {
+        if i >= n
+        {
+            n - 1
+        }
+        else
+        {
+            i
+        }
+    }
+}
+
+fn edge(p: Plane, x: Int, y: Int) -> Float64
+{
+    load(p, clamp(x, Plane_width(p)), clamp(y, Plane_height(p)))
+}
+
+fn walk(act: Visit, a: Int, b: Int) -> Unit
+{
+    let m = (a + b) / 2;
+    if a == m
+    {
+        act(a)
+    }
+    else
+    {
+        split(act, a, m, b)
+    }
+}
+
+fn split(act: Visit, a: Int, m: Int, b: Int) -> Unit
+{
+    let left = walk(act, a, m);
+    walk(act, m, b)
+}
+
+fn pixel(data: F64Buffer, w: Int, calc: PixelFunction, i: Int) -> Unit
+{
+    f64Set(data, i, calc(i % w, i / w))
+}
+
+fn generate(w: Int, h: Int, calc: PixelFunction) -> Plane
+    requires
+    {
+        dims(w, h)
+    }
+{
+    let data = f64New(w * h);
+    let filled = walk(pixel(data, w, calc), 0, w * h);
+    view(data, w, h, 0, w)
+}
+
+fn sameShape(p: Plane, calc: PixelFunction) -> Plane
+{
+    generate(Plane_width(p), Plane_height(p), calc)
+}
+
+fn contiguous(p: Plane) -> Plane
+    requires
+    {
+        valid(p)
+    }
+{
+    sameShape(p, load(p))
+}
+
+// Two centered, odd kernels. Clamp the sampling coordinates at edges.
+// Reverse the tap offsets for convolution with non-symmetric filters.
+fn taps(p: Plane, k: F64Buffer, dx: Int, dy: Int, x: Int, y: Int, a: Int, b: Int) -> Float64
+{
+    let m = (a + b) / 2;
+    let offset = f64Len(k) / 2 - a;
+    if a == m
+    {
+        mul(f64Get(k, a), edge(p, x + offset * dx, y + offset * dy))
+    }
+    else
+    {
+        add(taps(p, k, dx, dy, x, y, a, m), taps(p, k, dx, dy, x, y, m, b))
+    }
+}
+
+fn filtered(p: Plane, k: F64Buffer, dx: Int, dy: Int, x: Int, y: Int) -> Float64
+{
+    taps(p, k, dx, dy, x, y, 0, f64Len(k))
+}
+
+fn convolve(p: Plane, horizontal: F64Buffer, vertical: F64Buffer) -> Plane
+    requires
+    {
+        valid(p) && f64Len(horizontal) % 2 == 1 && f64Len(vertical) % 2 == 1
+    }
+{
+    let rows = sameShape(p, filtered(p, horizontal, 1, 0));
+    sameShape(rows, filtered(rows, vertical, 0, 1))
+}
+
+// Central differences with one-sided boundary estimates in pixel units.
+fn difference(p: Plane, dx: Int, dy: Int, x: Int, y: Int) -> Float64
+{
+    let x0 = clamp(x - dx, Plane_width(p));
+    let y0 = clamp(y - dy, Plane_height(p));
+    let x1 = clamp(x + dx, Plane_width(p));
+    let y1 = clamp(y + dy, Plane_height(p));
+    let n = x1 - x0 + y1 - y0;
+    if n == 0
+    {
+        f(0)
+    }
+    else
+    {
+        div(sub(load(p, x1, y1), load(p, x0, y0)), f(n))
+    }
+}
+
+fn gradient(p: Plane) -> Gradient
+    requires
+    {
+        valid(p)
+    }
+{
+    Gradient(sameShape(p, difference(p, 1, 0)), sameShape(p, difference(p, 0, 1)))
+}
+
+fn mix(a: Float64, b: Float64, t: Float64) -> Float64
+{
+    add(a, mul(sub(b, a), t))
+}
+
+fn center(i: Int, src: Int, dst: Int) -> Float64
+{
+    div(f((2 * i + 1) * src - dst), f(2 * dst))
+}
+
+fn interpolate(p: Plane, u: Float64, v: Float64) -> Float64
+{
+    let x = floorInt(u);
+    let y = floorInt(v);
+    let t = sub(u, f(x));
+    let top = mix(edge(p, x, y), edge(p, x + 1, y), t);
+    let bottom = mix(edge(p, x, y + 1), edge(p, x + 1, y + 1), t);
+    mix(top, bottom, sub(v, f(y)))
+}
+
+fn resized(p: Plane, w: Int, h: Int, method: Filter, x: Int, y: Int) -> Float64
+{
+    let u = center(x, Plane_width(p), w);
+    let v = center(y, Plane_height(p), h);
+    cases(method, Nearest(), edge(p, roundInt(u), roundInt(v)), Bilinear(), interpolate(p, u, v))
+}
+
+fn resample(p: Plane, w: Int, h: Int, method: Filter) -> Plane
+    requires
+    {
+        valid(p) && dims(w, h)
+    }
+{
+    generate(w, h, resized(p, w, h, method))
+}
+
+// Squared Euclidean distance is separable. Along each line construct the
+// lower envelope of parabolae h(i)+(x-i)^2. Binary search the breakpoints
+// so even adversarial rows need logarithmic stack depth.
+fn height(s: Scan, i: Int) -> Float64
+{
+    f64Get(Scan_source(s), Scan_origin(s) + i * Scan_step(s))
+}
+
+fn site(s: Scan, k: Int) -> Int
+{
+    roundInt(f64Get(Scan_sites(s), k))
+}
+
+fn meet(s: Scan, k: Int, i: Int) -> Float64
+{
+    let j = site(s, k);
+    let delta = add(sub(height(s, i), height(s, j)), f(i * i - j * j));
+    div(delta, f(2 * (i - j)))
+}
+
+fn insertion(s: Scan, i: Int, a: Int, b: Int) -> Int
+{
+    let m = (a + b) / 2;
+    if a >= b
+    {
+        a
+    }
+    else
+    {
+        if le(meet(s, m, i), f64Get(Scan_limits(s), m))
+        {
+            insertion(s, i, a, m)
+        }
+        else
+        {
+            insertion(s, i, m + 1, b)
+        }
+    }
+}
+
+fn appendSite(s: Scan, i: Int, n: Int) -> Int
+{
+    if n < 2 || lt(f64Get(Scan_limits(s), n - 1), meet(s, n - 1, i))
+    {
+        n
+    }
+    else
+    {
+        if n == 2 || lt(f64Get(Scan_limits(s), n - 2), meet(s, n - 2, i))
+        {
+            n - 1
+        }
+        else
+        {
+            insertion(s, i, 1, n - 2)
+        }
+    }
+}
+
+fn push(s: Scan, i: Int, n: Int) -> Int
+{
+    let k = appendSite(s, i, n);
+    let crossing = if k == 0
+    {
+        f(0)
+    }
+    else
+    {
+        meet(s, k - 1, i)
+    };
+    let mark = f64Set(Scan_limits(s), k, crossing);
+    let id = f64Set(Scan_sites(s), k, f(i));
+    k + 1
+}
+
+fn build(s: Scan, n: Int, a: Int, b: Int) -> Int
+{
+    let m = (a + b) / 2;
+    if a == m
+    {
+        push(s, a, n)
+    }
+    else
+    {
+        build(s, build(s, n, a, m), m, b)
+    }
+}
+
+fn nearest(s: Scan, x: Int, a: Int, b: Int) -> Int
+{
+    let m = (a + b) / 2;
+    if a == m
+    {
+        a
+    }
+    else
+    {
+        if le(f64Get(Scan_limits(s), m), f(x))
+        {
+            nearest(s, x, m, b)
+        }
+        else
+        {
+            nearest(s, x, a, m)
+        }
+    }
+}
+
+fn far() -> Int
+{
+    1125899906842624
+}
+
+fn seed(p: Plane, x: Int, y: Int) -> Float64
+{
+    if lt(f(0), load(p, x, y))
+    {
+        f(0)
+    }
+    else
+    {
+        f(far())
+    }
+}
+// Most adjacent samples stay in the current interval or its successor.
+// Only search the full envelope when several breakpoints share a pixel.
+fn advance(s: Scan, n: Int, x: Int, k: Int) -> Int
+{
+    if k + 1 == n || lt(f(x), f64Get(Scan_limits(s), k + 1))
+    {
+        k
+    }
+    else
+    {
+        if k + 2 == n || lt(f(x), f64Get(Scan_limits(s), k + 2))
+        {
+            k + 1
+        }
+        else
+        {
+            nearest(s, x, k + 2, n)
+        }
+    }
+}
+
+fn value(s: Scan, k: Int, out: F64Buffer, last: Bool, x: Int) -> Unit
+{
+    let i = site(s, k);
+    let d = add(height(s, i), f((x - i) * (x - i)));
+    let z = if last
+    {
+        if lt(d, f(far()))
+        {
+            sqrt(d)
+        }
+        else
+        {
+            f(-1)
+        }
+    }
+    else
+    {
+        d
+    };
+    f64Set(out, Scan_origin(s) + x * Scan_step(s), z)
+}
+
+fn stepAt(s: Scan, k: Int, out: F64Buffer, last: Bool, x: Int) -> Int
+{
+    let done = value(s, k, out, last, x);
+    k
+}
+
+fn sweep(s: Scan, n: Int, out: F64Buffer, last: Bool, k: Int, a: Int, b: Int) -> Int
+{
+    let m = (a + b) / 2;
+    if a == m
+    {
+        stepAt(s, advance(s, n, a, k), out, last, a)
+    }
+    else
+    {
+        sweep(s, n, out, last, sweep(s, n, out, last, k, a, m), m, b)
+    }
+}
+
+fn scanLine(base: Scan, n: Int, step: Int, out: F64Buffer, last: Bool, i: Int) -> Unit
+{
+    let s = with_Scan_origin(base, i * step);
+    let count = build(s, 0, 0, n);
+    let done = if n == 1
+    {
+        0
+    }
+    else
+    {
+        sweep(s, count, out, last, 0, 0, n - 1)
+    };
+    value(s, advance(s, count, n - 1, done), out, last, n - 1)
+}
+
+fn axis(src: F64Buffer, dst: F64Buffer, n: Int, count: Int, last: Bool) -> Unit
+{
+    let base = Scan(
+        src,
+        0,
+        if last
+        {
+            count
+        }
+        else
+        {
+            1
+        },
+        f64New(n),
+        f64New(n)
+    );
+    walk(
+        scanLine(
+            base,
+            n,
+            if last
+            {
+                1
+            }
+            else
+            {
+                n
+            },
+            dst,
+            last
+        ),
+        0,
+        count
+    )
+}
+// Positive samples mark features. No feature yields -1 everywhere.
+fn distanceTransform(mask: Plane) -> Plane
+    requires
+    {
+        valid(mask)
+    }
+{
+    let w = Plane_width(mask);
+    let h = Plane_height(mask);
+    let result = sameShape(mask, seed(mask));
+    let rows = f64New(w * h);
+    let horizontal = axis(Plane_data(result), rows, w, h, false);
+    let vertical = axis(rows, Plane_data(result), h, w, true);
+    result
+}
+
+// RGBA tables interpolate straight components with clamped endpoints.
+fn channel(table: U8Buffer, i: Int, j: Int, t: Float64, k: Int) -> Int
+{
+    roundInt(mix(f(u8Get(table, 4 * i + k)), f(u8Get(table, 4 * j + k)), t))
+}
+
+fn shade(p: Plane, pal: Palette, out: U8Buffer, i: Int) -> Unit
+{
+    let data = Palette_table(pal);
+    let w = Plane_width(p);
+    let n = u8Len(data) / 4;
+    let scaled = mul(sub(load(p, i % w, i / w), Palette_low(pal)), Palette_scale(pal));
+    let z = if !lt(f(0), scaled)
+    {
+        f(0)
+    }
+    else
+    {
+        if lt(f(n - 1), scaled)
+        {
+            f(n - 1)
+        }
+        else
+        {
+            scaled
+        }
+    };
+    let a = floorInt(z);
+    let b = clamp(a + 1, n);
+    let t = sub(z, f(a));
+    let r = u8Set(out, 4 * i, channel(data, a, b, t, 0));
+    let g = u8Set(out, 4 * i + 1, channel(data, a, b, t, 1));
+    let blue = u8Set(out, 4 * i + 2, channel(data, a, b, t, 2));
+    u8Set(out, 4 * i + 3, channel(data, a, b, t, 3))
+}
+
+fn colorize(p: Plane, low: Float64, high: Float64, table: U8Buffer) -> U8Buffer
+    requires
+    {
+        valid(p) && lt(low, high) && u8Len(table) >= 4 && u8Len(table) % 4 == 0
+    }
+{
+    let colors = Palette(table, low, div(f(u8Len(table) / 4 - 1), sub(high, low)));
+    let n = Plane_width(p) * Plane_height(p);
+    let out = u8New(4 * n);
+    let done = walk(shade(p, colors, out), 0, n);
+    out
+}
+
+fn blend(front: U8Buffer, back: U8Buffer, i: Int, a: Int, b: Int) -> Int
+{
+    if a + b == 0
+    {
+        0
+    }
+    else
+    {
+        (u8Get(front, i) * a + u8Get(back, i) * b + (a + b) / 2) / (a + b)
+    }
+}
+
+fn composite(front: U8Buffer, back: U8Buffer, out: U8Buffer, i: Int) -> Unit
+{
+    let j = 4 * i;
+    let alpha = u8Get(front, j + 3);
+    let a = alpha * 255;
+    let b = u8Get(back, j + 3) * (255 - alpha);
+    let red = u8Set(out, j, blend(front, back, j, a, b));
+    let green = u8Set(out, j + 1, blend(front, back, j + 1, a, b));
+    let blue = u8Set(out, j + 2, blend(front, back, j + 2, a, b));
+    u8Set(out, j + 3,(a + b + 127) / 255)
+}
+
+fn over(front: U8Buffer, back: U8Buffer) -> U8Buffer
+    requires
+    {
+        u8Len(front) == u8Len(back) && u8Len(front) > 0 && u8Len(front) % 4 == 0
+    }
+{
+    let n = u8Len(front);
+    let out = u8New(n);
+    let done = walk(composite(front, back, out), 0, n / 4);
+    out
+}

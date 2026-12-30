@@ -1,0 +1,153 @@
+module RetainedMap
+
+import Application (
+    Environment,
+    Event,
+    Commands,
+    none,
+    one,
+    timeout,
+    message,
+    thenDo
+)
+import Browser (
+    f,
+    roundInt
+)
+import DOM (
+    find
+)
+import UI (
+    replace,
+    decimal,
+    Html,
+    button,
+    props
+)
+import ReplayRows (
+    rows
+)
+import AtlasGeo (
+    Size,
+    pan
+)
+import AtlasMap (
+    MapModel,
+    Places,
+    openMap,
+    query,
+    send,
+    view,
+    camera
+)
+import AtlasGazetteer (
+    Entries
+)
+import AtlasSearch (
+    Hits
+)
+import atlas (
+    Atlas,
+    Camera,
+    Position,
+    Action
+)
+
+export
+    init,
+    update,
+    viewMap,
+    render,
+    inspect
+
+struct Model
+{
+    map: MapModel,
+    events: Int,
+    found: Int
+}
+
+struct Transition
+{
+    model: Model,
+    commands: Commands
+}
+
+fn init(env: Environment) -> Transition
+{
+    let world = Environment_query(env) == "?view=globe";
+    let map = openMap(960, 640, -853, world, rows(), true);
+    Transition(Model(map, 0, 0), none())
+}
+
+fn move(m: MapModel, e: Event) -> MapModel
+{
+    let next = pan(view(m), Size(f(960), f(640)), Event_x(e), Event_y(e));
+    send(m, Move(camera(next)))
+}
+
+fn update(previous: Model, e: Event) -> Transition
+{
+    let m = Model_map(previous);
+    let kind = Event_kind(e);
+    let next = if kind == "pan"
+    {
+        move(m, e)
+    }
+    else
+    {
+        if kind == "date"
+        {
+            send(m, Date(roundInt(Event_x(e))))
+        }
+        else
+        {
+            m
+        }
+    };
+    let hits = if kind == "input"
+    {
+        Hits_len(query(next, Event_value(e)))
+    }
+    else
+    {
+        Model_found(previous)
+    };
+    let jobs = if kind == "click"
+    {
+        thenDo(
+            one(timeout("refresh", 30000, "done")),
+            message(Event("input", "search", f(0), f(0), "Shiloh"))
+        )
+    }
+    else
+    {
+        none()
+    };
+    Transition(Model(next, Model_events(previous) + 1, hits), jobs)
+}
+
+fn part(n: Int) -> Text
+{
+    text_concat("/", decimal(n))
+}
+
+fn inspect(m: Model) -> Text
+{
+    let a = MapModel_state(Model_map(m));
+    let lon = Position_longitude(Camera_center(Atlas_camera(a)));
+    let entries = Entries_len(Places_entries(MapModel_places(Model_map(m))));
+    let head = text_concat(decimal(entries), part(Model_events(m)));
+    let tail = text_concat(part(Atlas_period(a)), part(lon));
+    text_concat(text_concat(head, part(Model_found(m))), tail)
+}
+
+fn viewMap(m: Model) -> Html
+{
+    button("go", props(), inspect(m))
+}
+
+fn render(m: Model) -> Bool
+{
+    replace(find("app"), viewMap(m))
+}

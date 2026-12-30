@@ -1,0 +1,30 @@
+module Cartography
+
+export
+    Boundary,
+    Boundaries,
+    Lines,
+    Routes,
+    Route
+
+type Lines = Vec<Text>
+
+struct Boundary
+{
+    id: Text,
+    context: Bool,
+    longitude: Int,
+    latitude: Int,
+    rings: Lines
+}
+
+type Boundaries = Vec<Boundary>
+
+struct Route
+{
+    legend: Text,
+    part: Int,
+    line: Text
+}
+
+type Routes = Vec<Route>

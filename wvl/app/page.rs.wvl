@@ -1,0 +1,596 @@
+module BibleAtlas
+
+import Application (
+    Event,
+    Environment,
+    Commands,
+    none,
+    one,
+    timeout
+)
+import Browser (
+    Float64,
+    roundInt
+)
+import DOM (
+    find,
+    value,
+    requestFrame,
+    focus,
+    subscribed
+)
+import DOMPage (
+    query,
+    replaceQuery,
+    reducedMotion,
+    setTitle
+)
+import Session (
+    get,
+    put,
+    field,
+    sizeX,
+    sizeY
+)
+import UI (
+    decimal
+)
+import AtlasShell (
+    mount,
+    dimensions,
+    sync
+)
+import AtlasMap (
+    MapModel,
+    openMap,
+    withPlaces,
+    send
+)
+import AtlasGeometry (
+    Geometry,
+    prepare,
+    empty
+)
+import Elevation (
+    Heights,
+    emptyHeights,
+    decodeImage
+)
+import AtlasGeo (
+    Pixel
+)
+import AtlasInteraction (
+    Response,
+    Command,
+    react,
+    animate
+)
+import AtlasControls (
+    Reaction
+)
+import Relief (
+    setupRelief,
+    drawRelief,
+    loaded,
+    enqueue
+)
+import Presentation (
+    present,
+    results,
+    dismiss,
+    starts
+)
+import PageActions (
+    click,
+    keyboard,
+    change
+)
+import Navigation (
+    Fingers,
+    MotionStep,
+    pressPoint,
+    releasePoint,
+    drag,
+    scroll,
+    resized,
+    twice,
+    modified
+)
+import Widgets (
+    show,
+    enabled,
+    set,
+    join
+)
+import AtlasDecode (
+    integer
+)
+import GazetteerAsset (
+    preview,
+    requestPlaces,
+    finish
+)
+import AtlasGazetteer (
+    Entries
+)
+import atlas (
+    Atlas,
+    Action,
+    Camera,
+    Era,
+    era
+)
+import SiteStudy (
+    open,
+    handle
+)
+
+export
+    init,
+    update,
+    render,
+    inspect
+
+// Only a transition can replace the model. Unchanged maps share the
+// search index and unit vectors through pan, zoom and camera flights.
+enum Motion
+{
+    Still,
+    Flying(from: Camera, target: Camera, start: Int, duration: Int)
+}
+
+struct Model
+{
+    map: MapModel,
+    geometry: Geometry,
+    heights: Heights,
+    fingers: Fingers,
+    dragged: Bool,
+    motion: Motion,
+    revision: Int
+}
+
+struct Transition
+{
+    model: Model,
+    commands: Commands
+}
+
+fn same(m: Model) -> Transition
+{
+    Transition(m, none())
+}
+
+fn changeMap(m: Model, a: MapModel, motion: Motion) -> Transition
+{
+    Transition(
+        Model(
+            a,
+            prepare(Model_geometry(m), MapModel_state(a)),
+            Model_heights(m),
+            Model_fingers(m),
+            Model_dragged(m),
+            motion,
+            Model_revision(m) + 1
+        ),
+        one(timeout("refine", 180, ""))
+    )
+}
+
+fn init(env: Environment) -> Transition
+{
+    let shell = mount() && setTitle("Bible Atlas");
+    let gl = setupRelief();
+    let requested = if query("year") == ""
+    {
+        -853
+    }
+    else
+    {
+        integer(query("year"))
+    };
+    let map = openMap(sizeX(), sizeY(), requested, query("view") == "globe", preview(), false);
+    Transition(
+        Model(map, prepare(empty(), MapModel_state(map)), emptyHeights(), Free(), false, Still(), 1),
+        one(timeout("refine", 180, ""))
+    )
+}
+
+fn inspect(m: Model) -> Text
+{
+    decimal(Atlas_period(MapModel_state(Model_map(m))))
+}
+
+fn url(s: Atlas) -> Bool
+{
+    let year = decimal(Era_year(era(Atlas_period(s))));
+    let view = if Camera_zoom(Atlas_camera(s)) < 3000000000
+    {
+        "globe"
+    }
+    else
+    {
+        "land"
+    };
+    (query("year") == year || replaceQuery("year", year)) && (
+        query("view") == view || replaceQuery("view", view)
+    )
+}
+
+fn paint(m: Model) -> Bool
+{
+    let map = Model_map(m);
+    let s = MapModel_state(map);
+    let state = put("revision", Model_revision(m)) && put("site", Atlas_site(s)) && url(s);
+    let gl = drawRelief(map);
+    let labels = sync(s) && present(map, Model_geometry(m), Model_heights(m));
+    let fallback = gl || set("notice", "  WebGL unavailable · vector map only  ");
+    !Atlas_open(s) || enabled("study") || open(Atlas_site(s))
+}
+
+fn render(m: Model) -> Bool
+{
+    get("revision") == Model_revision(m) || paint(m)
+}
+
+fn effect(m: Model, r: Reaction) -> Transition
+{
+    let handled = cases(
+        r,
+        Inform(s), set("notice", join("  ", s, "  ")),
+        SearchInput(), focus(find("search")),
+        Ignore(), false,
+        _, dismiss()
+    );
+    same(m)
+}
+
+fn next() -> Bool
+{
+    get("flight") == 1 || (put("flight", 1) && subscribed(requestFrame("fly")))
+}
+
+fn fly(m: Model, a: MapModel, t: Camera, d: Int) -> Transition
+{
+    let instant = reducedMotion();
+    let scheduled = instant || next();
+    if instant
+    {
+        changeMap(m, send(a, Move(t)), Still())
+    }
+    else
+    {
+        changeMap(m, a, Flying(Atlas_camera(MapModel_state(a)), t, -1, d))
+    }
+}
+
+fn commit(m: Model, r: Response) -> Transition
+{
+    let a = Response_model(r);
+    cases(
+        Response_command(r),
+        Redraw(), changeMap(m, a, Still()),
+        Fly(t, d), fly(m, a, t, d),
+        Dom(cmd), effect(m, cmd)
+    )
+}
+
+fn tick(m: Model, now: Int, a: Camera, b: Camera, start: Int, d: Int) -> Transition
+{
+    let t = if start < 0
+    {
+        now
+    }
+    else
+    {
+        start
+    };
+    let map = animate(send(Model_map(m), Move(a)), b, now - t, d);
+    let end = now - t >= d;
+    let scheduled = end || next();
+    changeMap(
+        m,
+        map,
+        if end
+        {
+            Still()
+        }
+        else
+        {
+            Flying(a, b, t, d)
+        }
+    )
+}
+
+fn frame(m: Model, now: Int) -> Transition
+{
+    let reset = put("flight", 0);
+    cases(Model_motion(m), Still(), same(m), Flying(a, b, t, d), tick(m, now, a, b, t, d))
+}
+
+fn select(m: Model, id: Text, p: Pixel) -> Transition
+{
+    let a = Model_map(m);
+    let e = click(id, a, p, Model_geometry(m), Model_dragged(m));
+    let menu = id == "borders" || id == "regions" || id == "places" || id == "sites" || id ==
+        "contours" || id == "roads" || id == "local";
+    let hidden = menu || dismiss();
+    commit(m, react(a, e))
+}
+
+fn keep(m: Model, ok: Bool) -> Transition
+{
+    same(m)
+}
+
+fn shortcut(code: Text) -> Bool
+{
+    code == "Escape" || code == "+" || code == "=" || code == "-" || code == "m" || code == "/" ||
+        starts(code, "Arrow")
+}
+
+fn key(m: Model, code: Text, p: Pixel) -> Transition
+{
+    if modified(code)
+    {
+        same(m)
+    }
+    else
+    {
+        if code == "Enter" && get("editing") == 1 && field("first") != ""
+        {
+            select(m, field("first"), p)
+        }
+        else
+        {
+            if code == "Escape" && (enabled("results") || enabled("options"))
+            {
+                keep(m, dismiss())
+            }
+            else
+            {
+                if shortcut(code) && (get("editing") == 0 || code == "Escape")
+                {
+                    commit(m, react(Model_map(m), keyboard(code)))
+                }
+                else
+                {
+                    same(m)
+                }
+            }
+        }
+    }
+}
+
+fn search(m: Model, v: Text) -> Transition
+{
+    let map = Model_map(m);
+    let requested = MapModel_loaded(map) || requestPlaces();
+    let done = put("editing", 1) && show("options", false) && results(map, v);
+    same(m)
+}
+
+fn control(m: Model, k: Text, id: Text, p: Pixel, v: Text) -> Transition
+{
+    let a = Model_map(m);
+    if k == "keydown"
+    {
+        key(m, v, p)
+    }
+    else
+    {
+        if k == "resize"
+        {
+            resize(m)
+        }
+        else
+        {
+            if k == "dblclick"
+            {
+                commit(m, twice(a, p))
+            }
+            else
+            {
+                if k == "wheel"
+                {
+                    commit(m, scroll(a, p, v))
+                }
+                else
+                {
+                    if id == "search"
+                    {
+                        if k == "blur"
+                        {
+                            keep(m, put("editing", 0))
+                        }
+                        else
+                        {
+                            search(m, v)
+                        }
+                    }
+                    else
+                    {
+                        if id == "slider" || id == "comparison"
+                        {
+                            commit(m, react(a, change(id, v)))
+                        }
+                        else
+                        {
+                            if id == "layers"
+                            {
+                                keep(
+                                    m,
+                                    show("results", false) && show("options", !enabled("options"))
+                                )
+                            }
+                            else
+                            {
+                                if k == "click"
+                                {
+                                    select(m, id, p)
+                                }
+                                else
+                                {
+                                    same(m)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn resize(m: Model) -> Transition
+{
+    let size = dimensions();
+    commit(m, resized(Model_map(m)))
+}
+
+fn study(m: Model, k: Text, id: Text, x: Float64, y: Float64, v: Text) -> Transition
+{
+    let done = handle(k, id, x, y, v);
+    if enabled("study")
+    {
+        same(m)
+    }
+    else
+    {
+        resize(with_Model_map(m, send(Model_map(m), Back())))
+    }
+}
+
+fn press(m: Model, id: Text, x: Float64, y: Float64) -> Transition
+{
+    let hidden = dismiss();
+    let contacts = pressPoint(Model_fingers(m), id, x, y);
+    same(with_Model_motion(with_Model_dragged(with_Model_fingers(m, contacts), false), Still()))
+}
+
+fn moved(m: Model, g: MotionStep) -> Transition
+{
+    commit(
+        with_Model_dragged(with_Model_fingers(m, MotionStep_fingers(g)), true),
+        MotionStep_action(g)
+    )
+}
+
+fn route(m: Model, k: Text, id: Text, x: Float64, y: Float64, v: Text) -> Transition
+{
+    let map = Model_map(m);
+    if k == "asset"
+    {
+        receive(m, finish())
+    }
+    else
+    {
+        if k == "load"
+        {
+            imageReady(m, id)
+        }
+        else
+        {
+            if k == "error"
+            {
+                keep(m, set("notice", "  Image unavailable  "))
+            }
+            else
+            {
+                if k == "frame"
+                {
+                    frame(m, roundInt(x))
+                }
+                else
+                {
+                    if k == "timer"
+                    {
+                        keep(m, enqueue(map, true))
+                    }
+                    else
+                    {
+                        if Atlas_open(MapModel_state(map))
+                        {
+                            study(m, k, id, x, y, v)
+                        }
+                        else
+                        {
+                            if k == "pointerdown"
+                            {
+                                press(m, id, x, y)
+                            }
+                            else
+                            {
+                                if k == "pointermove"
+                                {
+                                    cases(
+                                        Model_fingers(m),
+                                        Free(), same(m),
+                                        _, moved(m, drag(map, Model_fingers(m), x, y))
+                                    )
+                                }
+                                else
+                                {
+                                    if k == "pointerup" || k == "pointercancel"
+                                    {
+                                        same(
+                                            with_Model_fingers(m, releasePoint(Model_fingers(m), k))
+                                        )
+                                    }
+                                    else
+                                    {
+                                        control(m, k, id, Pixel(x, y), v)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn update(m: Model, e: Event) -> Transition
+{
+    let t = route(m, Event_kind(e), Event_id(e), Event_x(e), Event_y(e), Event_value(e));
+    let a = Transition_model(t);
+    let detail = Camera_zoom(Atlas_camera(MapModel_state(Model_map(a)))) >= 7600000000;
+    let fetch = detail && !MapModel_loaded(Model_map(a)) && requestPlaces();
+    t
+}
+
+fn receive(m: Model, a: Entries) -> Transition
+{
+    if Entries_len(a) == 0
+    {
+        keep(m, set("notice", "  Full index unavailable. Search again to retry.  "))
+    }
+    else
+    {
+        install(m, withPlaces(Model_map(m), a))
+    }
+}
+
+fn install(m: Model, map: MapModel) -> Transition
+{
+    let refresh = !enabled("results") || results(map, value(find("search")));
+    changeMap(m, map, Model_motion(m))
+}
+
+fn imageReady(m: Model, id: Text) -> Transition
+{
+    let shown = loaded(id) && drawRelief(Model_map(m));
+    if id == "tile42" || id == "tile52"
+    {
+        changeMap(
+            with_Model_heights(m, decodeImage(Model_heights(m), id)),
+            Model_map(m),
+            Model_motion(m)
+        )
+    }
+    else
+    {
+        same(m)
+    }
+}

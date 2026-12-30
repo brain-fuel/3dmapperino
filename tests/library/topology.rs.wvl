@@ -1,0 +1,205 @@
+module TopologyChecks
+
+import AtlasTopology (
+    Vertex,
+    Arc,
+    Arcs,
+    Ring,
+    Rings,
+    Face,
+    Faces,
+    Mesh,
+    Chain,
+    Hit,
+    Node,
+    Split,
+    Update,
+    Overlay,
+    Search,
+    snap,
+    node,
+    split,
+    polygonize,
+    diagnose,
+    locate,
+    adjacent,
+    simplify,
+    difference,
+    union,
+    interior
+)
+
+export
+    main,
+    rebuild,
+    noding,
+    malformed,
+    rollback
+
+fn pair(a: Vertex, b: Vertex) -> Arc
+{
+    Arc_push(Arc_push(Arc_empty(), a), b)
+}
+
+fn one(k: Int) -> Ring
+{
+    Ring_push(Ring_empty(), k)
+}
+
+fn part(i: Int, r: Ring) -> Face
+{
+    Face("district", i, r, Rings_empty())
+}
+
+fn west() -> Face
+{
+    part(3, Ring_push(Ring_push(one(1), 2), 3))
+}
+
+fn east() -> Face
+{
+    part(7, Ring_push(one(-2), 4))
+}
+
+fn lake() -> Face
+{
+    part(9, one(5))
+}
+
+fn edges() -> Arcs
+{
+    let a = Vertex(0, 0);
+    let b = Vertex(10, 0);
+    let c = Vertex(10, 10);
+    let bottom = pair(a, b);
+    let border = Arc_push(pair(b, Vertex(11, 5)), c);
+    let left = Arc_push(pair(c, Vertex(0, 10)), a);
+    let right = Arc_push(Arc_push(pair(b, Vertex(20, 0)), Vertex(20, 10)), c);
+    let x = Vertex(2, 2);
+    let hole = Arc_push(Arc_push(Arc_push(pair(x, Vertex(4, 2)), Vertex(4, 4)), Vertex(2, 4)), x);
+    Arcs_push(
+        Arcs_push(Arcs_push(Arcs_push(Arcs_push(Arcs_empty(), bottom), border), left), right),
+        hole
+    )
+}
+
+fn boundary(h: Hit) -> Bool
+{
+    cases(h, Boundary(), true, _, false)
+}
+
+fn inside(h: Hit) -> Bool
+{
+    cases(h, InFace(), true, _, false)
+}
+
+fn outside(h: Hit) -> Bool
+{
+    cases(h, OutOfFace(), true, _, false)
+}
+
+fn rebuild() -> Bool
+{
+    let arcs = edges();
+    let cut = difference(arcs, west(), lake());
+    let w = Overlay_face(cut);
+    let e = east();
+    let fs = Faces_push(Faces_push(Faces_empty(), w), e);
+    let m = Mesh(arcs, fs);
+    let edit = simplify(m, 2, 1);
+    let next = Update_mesh(edit);
+    let new = Mesh_arcs(next);
+    let midpoint = Vertex(10, 5);
+    let merged = union(new, w, e);
+    let both = Overlay_face(merged);
+    Overlay_error(cut) == "" && Overlay_error(merged) == "" && Update_error(edit) == ""
+        && adjacent(w, e) && adjacent(w, lake()) && !adjacent(e, lake())
+        && inside(locate(arcs, w, midpoint)) && outside(locate(arcs, e, midpoint))
+        && boundary(locate(new, w, midpoint)) && boundary(locate(new, e, midpoint))
+        && Face_part(Faces_get(Mesh_faces(next), 1)) == 7 && Face_part(both) == 3
+        && Face_id(both) == "district" && inside(locate(new, both, midpoint))
+        && outside(locate(new, both, Vertex(3, 3))) && boundary(locate(new, both, Vertex(4, 3)))
+        && cases(interior(new, both), Found(p), inside(locate(new, both, p)), _, false)
+        && Overlay_error(difference(arcs, w, lake())) != ""
+        && Overlay_error(union(arcs, w, lake())) != ""
+}
+
+fn noding() -> Bool
+{
+    let a = Vertex(0, 0);
+    let b = Vertex(10, 10);
+    let c = Vertex(0, 10);
+    let d = Vertex(10, 0);
+    let joined = split(a, b, c, d);
+    let tee = split(a, b, Vertex(5, 5), d);
+    snap(-7, 2) == -8 && snap(7, 2) == 8 && Arc_len(Split_first(joined)) == 3
+        && Arc_len(Split_second(joined)) == 3 && Arc_len(Split_first(tee)) == 3
+        && Arc_len(Split_second(tee)) == 2
+        && cases(node(a, b, c, d), Junction(p), Vertex_x(p) == 5 && Vertex_y(p) == 5, _, false)
+        && cases(node(a, b, c, Vertex(9, 0)), NonIntegral(), true, _, false)
+        && cases(node(a, b, b, c), Junction(q), Vertex_x(q) == 10, _, false)
+        && cases(node(a, b, b, a), Overlap(), true, _, false)
+        && cases(node(a, c, b, d), Separate(), true, _, false)
+}
+
+fn rollback() -> Bool
+{
+    let a = Vertex(9, 4);
+    let tip = Vertex(10, 5);
+    let wedge = Arc_push(Arc_push(pair(a, tip), Vertex(9, 6)), a);
+    let arcs = Arcs_push(edges(), wedge);
+    let cut = difference(arcs, west(), part(11, one(6)));
+    let fs = Faces_push(Faces_push(Faces_empty(), east()), Overlay_face(cut));
+    let edit = simplify(Mesh(arcs, fs), 2, 1);
+    let after = Mesh_arcs(Update_mesh(edit));
+    Overlay_error(cut) == "" && Update_error(edit) == "hole crosses or leaves shell"
+        && Arc_len(Arcs_get(after, 1)) == 3 && outside(locate(after, east(), tip))
+        && boundary(locate(after, Overlay_face(cut), tip))
+        && Overlay_error(difference(arcs, west(), east())) != ""
+}
+
+fn malformed() -> Bool
+{
+    let a = Vertex(0, 0);
+    let bow = Arc_push(Arc_push(Arc_push(pair(a, Vertex(10, 10)), Vertex(0, 10)), Vertex(10, 0)), a);
+    let arcs = Arcs_push(edges(), bow);
+    let bad = with_Face_holes(east(), Rings_push(Rings_empty(), one(5)));
+    diagnose(arcs, part(1, one(6))) == "self-intersection"
+        && diagnose(arcs, bad) == "hole crosses or leaves shell"
+        && Chain_error(polygonize(arcs, one(0))) == "missing arc"
+        && Chain_error(polygonize(arcs, one(1))) == "open or short ring"
+        && Chain_error(polygonize(arcs, Ring_push(one(1), 3))) == "disconnected arc endpoints"
+}
+
+fn main() -> Int
+{
+    if !noding()
+    {
+        1
+    }
+    else
+    {
+        if !malformed()
+        {
+            2
+        }
+        else
+        {
+            if !rollback()
+            {
+                3
+            }
+            else
+            {
+                if rebuild()
+                {
+                    42
+                }
+                else
+                {
+                    4
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,151 @@
+module AtlasControls
+import atlas (Atlas, Camera, Position, Selection, Action, Layer, Layers, Road, Measure, initial, update, siteId, extent, era, Era, stops, focusZoom, bounded)
+import AtlasLayout (mobile, measuring)
+import AtlasTerritory (dateLabel, areaNotice)
+export Controls, Timeline, LayersMenu, ZoomTarget, Hit, Reaction, Keys, opening, start, resize, hint, controls, timeline, roadYear, keyDown, pick, doubleClick, siteHit, click, wheel, flight, cycleZoom, centerZoom, locateZoom, landMode, layersMenu, drag, flyDuration, zoomTarget
+
+// All screen inputs except viewport dimensions use thousandths of a CSS
+// pixel. Zoom is the model's billionths of a logarithmic step.
+struct Controls { space: Bool, land: Bool, measuring: Bool, plusDisabled: Bool, minusDisabled: Bool, needPlaces: Bool }
+struct Timeline { visible: Bool, label: Text, caption: Text, detail: Text, earlier: Bool, later: Bool }
+struct LayersMenu { borders: Bool, places: Bool, regions: Bool, sites: Bool, contours: Bool, roads: Bool, regional: Bool, regionalDisabled: Bool }
+struct Keys { dialog: Bool, modifier: Bool, editing: Bool, results: Bool, options: Bool, legend: Bool }
+struct Hit { dragged: Bool, detail: Int, location: Bool, position: Position, id: Text, via: Bool, way: Selection, area: Text }
+enum Reaction { Ignore, Apply(action: Action), SearchInput, CloseSearch, CloseOptions, CloseLegend, Pan(dx: Int, dy: Int), Zoom(change: Int), Pick(id: Text), Inform(notice: Text) }
+enum ZoomTarget { Stay, FlyTo(zoom: Int) }
+
+fn clamp(x: Int, low: Int, high: Int) -> Int {
+    if x < low { low } else { if x > high { high } else { x } }
+}
+fn opening(width: Int, height: Int) -> Camera {
+    let land = extent(false);
+    if mobile(width) && height < 780 {
+        with_Camera_center(land,with_Position_latitude(Camera_center(land),31750000000))
+    } else { land }
+}
+fn findDate(year: Int, i: Int) -> Int {
+    if i == stops() { Atlas_period(initial()) }
+    else { if Era_year(era(i)) == year { i } else { findDate(year,i+1) } }
+}
+fn start(width: Int, height: Int, year: Int, world: Bool) -> Atlas {
+    let m = update(initial(),Date(findDate(year,0)));
+    update(m,if world { Globe() } else { Move(opening(width,height)) })
+}
+fn resize(cam: Camera, width: Int, height: Int) -> Camera {
+    let land = extent(false);
+    let p = Camera_center(cam);
+    let ref = Camera_center(land);
+    let y = Position_latitude(p);
+    if Camera_zoom(cam) == Camera_zoom(land) && Position_longitude(p) == Position_longitude(ref) &&
+        (y == 31750000000 || y == Position_latitude(ref)) { opening(width,height) }
+    else { cam }
+}
+fn hint(width: Int) -> Text {
+    if width < 390 || (width > 720 && width <= 950) { "Search atlas" } else { "Search places & roads" }
+}
+fn landMode(m: Atlas, world: Bool) -> Atlas {
+    let reset = update(m,if world { Globe() } else { Land() });
+    update(reset,Move(Atlas_camera(m)))
+}
+fn roadYear(m: Atlas) -> Atlas {
+    let shown = if Layers_borders(Atlas_layers(m)) { m } else { update(m,Toggle(Borders())) };
+    update(shown,Date(findDate(30,0)))
+}
+fn timeline(m: Atlas) -> Timeline {
+    let i = Atlas_period(m);
+    let current = era(i);
+    let label = dateLabel(Era_year(current));
+    let name = Era_label(current);
+    let other = Atlas_compare(m);
+    let caption = if other >= 0 && i != other { text_concat("vs ",dateLabel(Era_year(era(other)))) } else { name };
+    let detail = text_concat(text_concat(label," "),name);
+    Timeline(Layers_borders(Atlas_layers(m)) && !measuring(m),label,caption,detail,i > 0,i < stops()-1)
+}
+fn layersMenu(m: Atlas) -> LayersMenu {
+    let l = Atlas_layers(m);
+    LayersMenu(Layers_borders(l),Layers_places(l),Layers_regions(l),Layers_sites(l),
+        Layers_contours(l),Layers_roads(l),Layers_regional(l),!Layers_roads(l))
+}
+fn selectedSite(m: Atlas) -> Bool {
+    cases(Atlas_selected(m),Place(id),id == siteId(Atlas_site(m)),_,false)
+}
+fn siteHit(m: Atlas, projected: Bool, dx: Int, dy: Int) -> Bool {
+    projected && !measuring(m) && selectedSite(m) && dx > -48000 && dx < 48000 && dy > -48000 && dy < 48000 &&
+        dx*dx+dy*dy < 2304000000
+}
+fn controls(m: Atlas, projected: Bool, dx: Int, dy: Int, loaded: Bool) -> Controls {
+    let z = Camera_zoom(Atlas_camera(m));
+    Controls(z < 1000000000,z >= 3900000000,measuring(m),z >= 9600000000 && !siteHit(m,projected,dx,dy),z <= 0,z >= 7500000000 && !loaded)
+}
+fn zoomTarget(m: Atlas, delta: Int, projected: Bool, dx: Int, dy: Int) -> Reaction {
+    if delta > 0 && Camera_zoom(Atlas_camera(m)) >= 9600000000 && siteHit(m,projected,dx,dy) {
+        if Atlas_open(m) { Ignore() } else { Apply(Enter()) }
+    } else { Zoom(delta) }
+}
+fn cycleZoom(m: Atlas) -> Int { clamp(Camera_zoom(Atlas_camera(m)),5560000000,7000000000) }
+fn centerZoom(m: Atlas) -> Int { clamp(Camera_zoom(Atlas_camera(m))+1500000000,7000000000,9600000000) }
+fn locateZoom(m: Atlas) -> Int { clamp(Camera_zoom(Atlas_camera(m)),5560000000,9600000000) }
+fn pick(m: Atlas, tier: Int, search: Bool, y: Int, height: Int) -> ZoomTarget {
+    let z = Camera_zoom(Atlas_camera(m));
+    if search || z < 4000000000 { FlyTo(focusZoom(tier)) }
+    else { if y > (height-193)*1000 { FlyTo(z) } else { Stay() } }
+}
+fn drag(pointers: Int, total: Int, prior: Bool) -> Bool { prior || pointers > 1 || total > 4000 }
+fn click(m: Atlas, h: Hit) -> Reaction {
+    if Hit_dragged(h) && Hit_detail(h) != 0 { Ignore() }
+    else { if measuring(m) && Hit_location(h) { Apply(Mark(Hit_position(h))) }
+    else { if Hit_id(h) != "" { Pick(Hit_id(h)) }
+    else { if Hit_via(h) { Apply(Trace(ViaMaris())) }
+    else { cases(Hit_way(h),Way(r),Apply(Trace(r)),_,
+        if Hit_area(h) != "" { Inform(areaNotice(Hit_area(h),Atlas_period(m))) } else { Ignore() }) } } } }
+}
+fn doubleClick(m: Atlas, id: Text) -> Reaction {
+    if measuring(m) { Ignore() }
+    else { if selectedSite(m) && id == siteId(Atlas_site(m)) { Apply(Enter()) } else { Zoom(1000000000) } }
+}
+fn escape(m: Atlas, k: Keys) -> Reaction {
+    if Keys_results(k) { CloseSearch() }
+    else { if Keys_options(k) { CloseOptions() }
+    else { if Keys_legend(k) { CloseLegend() }
+    else { if measuring(m) { Apply(MeasureDistance()) } else { Apply(Clear()) } } } }
+}
+fn arrows(key: Text) -> Reaction {
+    if key == "ArrowLeft" { Pan(70000,0) } else { if key == "ArrowRight" { Pan(-70000,0) }
+    else { if key == "ArrowUp" { Pan(0,70000) } else { if key == "ArrowDown" { Pan(0,-70000) }
+    else { Ignore() } } } }
+}
+fn keyDown(m: Atlas, k: Keys, key: Text) -> Reaction {
+    if Keys_dialog(k) || Keys_modifier(k) { Ignore() }
+    else { if key == "Escape" { escape(m,k) }
+    else { if Keys_editing(k) { Ignore() }
+    else { if key == "/" { SearchInput() }
+    else { if key == "m" { Apply(MeasureDistance()) }
+    else { if key == "+" || key == "=" { Zoom(700000000) }
+    else { if key == "-" { Zoom(-700000000) }
+    else { if Keys_results(k) { Ignore() } else { arrows(key) } } } } } } } }
+}
+fn wheel(deltaMilli: Int, mode: Int, control: Bool) -> Int {
+    let factor = if mode != 0 { 130000 } else { if control { 18000 } else { 3500 } };
+    clamp(-clamp(deltaMilli,-1000000,1000000)*factor,-1000000000,1000000000)
+}
+fn flyDuration(reduced: Bool, modeSwitch: Bool) -> Int {
+    if reduced { 0 } else { if modeSwitch { 850 } else { 650 } }
+}
+// Split the product before interpolation to fit signed 64-bit Int even
+// for a wrapped longitude change of 180 degrees.
+fn scale(delta: Int, k: Int) -> Int {
+    let small = delta%1000000000*k;
+    let bias = if small < 0 { -499999999 } else { 500000000 };
+    delta/1000000000*k+(small+bias)/1000000000
+}
+fn flight(from: Camera, to: Camera, elapsed: Int, duration: Int) -> Camera requires { duration >= 0 && duration <= 9000000000 } {
+    let t = if duration == 0 { 1000000000 } else { clamp(elapsed,0,duration)*1000000000/duration };
+    let k = scale(scale(t,t),3000000000-2*t);
+    let a = Camera_center(from);
+    let b = Camera_center(to);
+    let dx = (Position_longitude(b)-Position_longitude(a)+540000000000)%360000000000-180000000000;
+    let x = Position_longitude(a)+scale(dx,k);
+    let y = Position_latitude(a)+scale(Position_latitude(b)-Position_latitude(a),k);
+    let z = Camera_zoom(from)+scale(Camera_zoom(to)-Camera_zoom(from),k);
+    bounded(Camera(Position(y,x),z))
+}

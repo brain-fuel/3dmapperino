@@ -1,0 +1,48 @@
+module AtlasCoverage
+import Browser (Float64, f, mul, add, div, sub, sqrt, pi, lt)
+import AtlasGeo (Frame, Pixel, View, clamp)
+import AtlasRaster (Extent, uv)
+import AtlasTiles (Tile, Tiles, Refinement, plan)
+import AtlasMap (MapModel, viewFrame, view)
+import atlas (Atlas, Camera, Layers)
+export Level, Levels, coverage, requests
+
+// A level is the current cache state plus the fractional Web Mercator
+// extent used by the raster and terrain shader.
+struct Level { area: Extent, quality: Int, heights: Bool }
+type Levels = Vec<Level>
+fn norm(x: Float64,y: Float64) -> Float64 { sqrt(add(mul(x,x),mul(y,y))) }
+fn margin(x: Float64) -> Float64 {
+    if lt(x,div(f(1),f(2))) { x } else { sub(f(1),x) }
+}
+fn beyond(x: Float64) -> Float64 {
+    if lt(x,f(0)) { sub(f(0),x) } else { f(0) }
+}
+fn covers(edge: Float64,density: Float64,pixels: Float64) -> Bool {
+    lt(mul(pixels,div(f(55),f(100))),mul(edge,density))
+}
+fn coverage(basis: Frame,camera: View,level: Level) -> Tile {
+    let area = Level_area(level);
+    let pos = uv(area,View_center(camera));
+    let x = mul(margin(Pixel_x(pos)),Extent_width(area));
+    let y = mul(margin(Pixel_y(pos)),Extent_height(area));
+    let tau = mul(f(2),pi());
+    let cosine = Frame_c(basis);
+    let density = mul(mul(tau,Frame_r(basis)),cosine);
+    let width = Frame_width(basis);
+    let height = Frame_height(basis);
+    let reach = div(div(norm(width,height),f(2)),Frame_r(basis));
+    let distance = mul(mul(norm(beyond(x),beyond(y)),tau),clamp(cosine,div(f(1),f(10)),f(1)));
+    let near = lt(div(f(9),f(10)),reach) || lt(distance,mul(reach,div(f(5),f(4))));
+    let spans = covers(x,density,width) && covers(y,density,height);
+    Tile(Level_quality(level),near,spans,Level_heights(level))
+}
+fn cover(basis: Frame,camera: View,levels: Levels,i: Int,out: Tiles) -> Tiles {
+    if i == Levels_len(levels) { out }
+    else { cover(basis,camera,levels,i+1,Tiles_push(out,coverage(basis,camera,Levels_get(levels,i)))) }
+}
+fn requests(m: MapModel,levels: Levels) -> Refinement requires { Levels_len(levels) == 4 } {
+    let state = MapModel_state(m);
+    let tiles = cover(viewFrame(m),view(m),levels,0,Tiles_empty());
+    plan(tiles,Camera_zoom(Atlas_camera(state)),Layers_contours(Atlas_layers(state)))
+}

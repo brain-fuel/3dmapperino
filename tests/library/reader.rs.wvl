@@ -1,0 +1,481 @@
+module AtlasReaderChecks
+
+import JsonStream (
+    Stream,
+    Integer,
+    start,
+    next,
+    skip,
+    field,
+    complete,
+    done,
+    failed,
+    textValue,
+    integer,
+    scaled,
+    row,
+    column,
+    offset,
+    isArray,
+    isObject,
+    isKey,
+    isEnd,
+    isNumber,
+    isString,
+    isNull
+)
+import ByteView (
+    View,
+    Word,
+    Wide,
+    Cursor,
+    view,
+    window,
+    valid,
+    octet,
+    u16le,
+    i16le,
+    u32le,
+    i32le,
+    i64le,
+    u64le,
+    cursor,
+    ascii,
+    scalar,
+    advance
+)
+import atlas (
+    Road,
+    road
+)
+
+export
+    Place,
+    Aliases,
+    Decoded,
+    decodePlace,
+    places,
+    roads,
+    polygon,
+    main
+
+type Aliases = Vec<Text>
+
+struct Place
+{
+    id: Text,
+    name: Text,
+    lat: Int,
+    lon: Int,
+    tier: Int,
+    count: Int,
+    verse: Text,
+    aliases: Aliases
+}
+
+enum Decoded
+{
+    Located(place: Place, rest: Stream),
+    Rejected(line: Int, col: Int)
+}
+
+struct Labels
+{
+    items: Aliases,
+    tail: Stream
+}
+
+struct Stats
+{
+    pos: Stream,
+    places: Int,
+    aliases: Int,
+    mentions: Int,
+    idLength: Int,
+    aliasLength: Int
+}
+
+struct Parts
+{
+    pos: Stream,
+    count: Int,
+    via: Int,
+    points: Int
+}
+
+struct Coords
+{
+    pos: Stream,
+    count: Int
+}
+
+fn bad(s: Stream) -> Decoded
+{
+    Rejected(row(s), column(s))
+}
+
+fn labels(s: Stream, a: Aliases) -> Labels
+{
+    if isString(s)
+    {
+        labels(next(s), Aliases_push(a, textValue(s)))
+    }
+    else
+    {
+        Labels(a, s)
+    }
+}
+
+fn decodePlace(s: Stream) -> Decoded
+{
+    let id = next(s);
+    let name = next(id);
+    let y = next(name);
+    let x = next(y);
+    let tier = next(x);
+    let count = next(tier);
+    let verse = next(count);
+    let names = next(verse);
+    if !isArray(s) || !isString(id) || textValue(id) == "" || !isString(name)
+    {
+        bad(s)
+    }
+    else
+    {
+        if !isString(verse) || !isArray(names)
+        {
+            bad(verse)
+        }
+        else
+        {
+            place(
+                textValue(id),
+                textValue(name),
+                scaled(y, 6),
+                scaled(x, 6),
+                integer(tier),
+                integer(count),
+                textValue(verse),
+                labels(next(names), Aliases_empty())
+            )
+        }
+    }
+}
+
+fn place(
+    id: Text,
+    name: Text,
+    y: Integer,
+    x: Integer,
+    tier: Integer,
+    n: Integer,
+    verse: Text,
+    a: Labels
+) -> Decoded
+{
+    let v = Place(
+        id,
+        name,
+        Integer_value(y),
+        Integer_value(x),
+        Integer_value(tier),
+        Integer_value(n),
+        verse,
+        Labels_items(a)
+    );
+    let tail = Labels_tail(a);
+    if Integer_error(y) != "" || Integer_error(x) != "" || Integer_error(tier) != ""
+        || Integer_error(n) != "" || !isEnd(tail) || !isEnd(next(tail))
+    {
+        bad(tail)
+    }
+    else
+    {
+        Located(v, next(next(tail)))
+    }
+}
+
+fn lengths(a: Aliases, i: Int) -> Int
+{
+    if i == Aliases_len(a)
+    {
+        0
+    }
+    else
+    {
+        text_len(Aliases_get(a, i)) + lengths(a, i + 1)
+    }
+}
+
+fn append(acc: Stats, p: Place, rest: Stream) -> Stats
+{
+    let terms = Place_aliases(p);
+    Stats(
+        rest,
+        Stats_places(acc) + 1,
+        Stats_aliases(acc) + Aliases_len(terms),
+        Stats_mentions(acc) + Place_count(p),
+        Stats_idLength(acc) + text_len(Place_id(p)),
+        Stats_aliasLength(acc) + lengths(terms, 0)
+    )
+}
+
+fn rows(s: Stats, n: Int) -> Stats
+{
+    let p = Stats_pos(s);
+    if !isArray(p) || Stats_places(s) < 0
+    {
+        s
+    }
+    else
+    {
+        if n > 1
+        {
+            rows(rows(s, n / 2), n - n / 2)
+        }
+        else
+        {
+            cases(
+                decodePlace(p),
+                Located(item, rest), append(s, item, rest),
+                _, with_Stats_places(s, -1)
+            )
+        }
+    }
+}
+
+fn places(b: Bytes, major: Bool) -> Bool
+{
+    let first = start(b);
+    let s = rows(Stats(next(first), 0, 0, 0, 0, 0), 1038);
+    let completeRows = isArray(first) && isEnd(Stats_pos(s)) && done(next(Stats_pos(s)));
+    completeRows && if major
+    {
+        Stats_places(s) == 45 && Stats_aliases(s) == 2 && Stats_mentions(s) == 2104
+            && Stats_idLength(s) == 322 && Stats_aliasLength(s) == 16
+    }
+    else
+    {
+        Stats_places(s) == 1037 && Stats_aliases(s) == 22 && Stats_mentions(s) == 4911
+            && Stats_idLength(s) == 8588 && Stats_aliasLength(s) == 272
+    }
+}
+
+// Process any length coordinate run with a logarithmic call stack.
+fn validInt(s: Stream) -> Bool
+{
+    Integer_error(integer(s)) == ""
+}
+
+fn points(s: Coords, n: Int) -> Coords
+{
+    let p = Coords_pos(s);
+    if !isArray(p) || Coords_count(s) < 0
+    {
+        s
+    }
+    else
+    {
+        if n > 1
+        {
+            points(points(s, n / 2), n - n / 2)
+        }
+        else
+        {
+            point(s, next(p))
+        }
+    }
+}
+
+fn point(s: Coords, x: Stream) -> Coords
+{
+    let y = next(x);
+    let end = next(y);
+    if !validInt(x) || !validInt(y) || !isEnd(end)
+    {
+        Coords(x, -1)
+    }
+    else
+    {
+        Coords(next(end), Coords_count(s) + 1)
+    }
+}
+
+fn parts(name: Text, s: Parts) -> Parts
+{
+    let at = Parts_pos(s);
+    if !isArray(at)
+    {
+        s
+    }
+    else
+    {
+        appendPart(name, s, points(Coords(next(at), 0), 376))
+    }
+}
+
+fn appendPart(name: Text, s: Parts, c: Coords) -> Parts
+{
+    let k = Parts_count(s);
+    let via = cases(road(name, k), ViaMaris(), 1, _, 0);
+    if Coords_count(c) < 2 || !isEnd(Coords_pos(c))
+    {
+        Parts(Coords_pos(c), -1, 0, 0)
+    }
+    else
+    {
+        parts(
+            name,
+            Parts(next(Coords_pos(c)), k + 1, Parts_via(s) + via, Parts_points(s) + Coords_count(c))
+        )
+    }
+}
+
+fn verifyRoute(routes: Stream, name: Text, total: Int, via: Int, n: Int) -> Bool
+{
+    let route = field(routes, name);
+    let lines = field(route, "parts");
+    let result = parts(name, Parts(next(lines), 0, 0, 0));
+    isArray(lines) && isEnd(Parts_pos(result)) && Parts_count(result) == total
+        && Parts_via(result) == via && Parts_points(result) == n && isEnd(field(route, "follows"))
+}
+
+fn roads(b: Bytes) -> Bool
+{
+    let doc = start(b);
+    let routes = field(doc, "routes");
+    let stop = field(doc, "stop");
+    let year = integer(field(stop, "year"));
+    done(complete(doc)) && Integer_error(year) == "" && Integer_value(year) == 30
+        && textValue(field(stop, "node")) == "Event:rob_galilee_arrival"
+        && verifyRoute(routes, "International road", 12, 6, 337)
+        && verifyRoute(routes, "Regional road", 21, 0, 375)
+}
+
+fn advanceCoords(c: Coords, n: Int) -> Coords
+{
+    let s = Coords_pos(c);
+    if done(s) || failed(s) || Coords_count(c) < 0
+    {
+        c
+    }
+    else
+    {
+        if n > 1
+        {
+            advanceCoords(advanceCoords(c, n / 2), n - n / 2)
+        }
+        else
+        {
+            if isNumber(s) && !validInt(s)
+            {
+                Coords(s, -1)
+            }
+            else
+            {
+                Coords(
+                    next(s),
+                    Coords_count(c) + if isNumber(s)
+                    {
+                        1
+                    }
+                    else
+                    {
+                        0
+                    }
+                )
+            }
+        }
+    }
+}
+
+fn total(c: Coords, n: Int) -> Int
+{
+    if failed(Coords_pos(c)) || Coords_count(c) < 0
+    {
+        -1
+    }
+    else
+    {
+        if done(Coords_pos(c))
+        {
+            Coords_count(c)
+        }
+        else
+        {
+            total(advanceCoords(c, n), n * 2)
+        }
+    }
+}
+
+fn polygon(b: Bytes) -> Int
+{
+    total(Coords(start(b), 0), 16)
+}
+
+fn exact(source: Text, places: Int, wanted: Int) -> Bool
+{
+    let s = start(utf8(source));
+    let result = scaled(s, places);
+    done(complete(s)) && Integer_error(result) == "" && Integer_value(result) == wanted
+}
+
+fn rejected(source: Text) -> Bool
+{
+    failed(complete(start(utf8(source))))
+}
+
+fn invalid(source: Text) -> Bool
+{
+    Integer_error(integer(start(utf8(source)))) != ""
+}
+
+fn numbers() -> Bool
+{
+    exact("31.776679", 6, 31776679) && exact("-1.234e3", 0, -1234) && exact("1.2e-2", 3, 12)
+        && exact("1200000000000000000000000000e-26", 0, 12) && exact("-0.00", 0, 0)
+        && exact("9223372036854775807", 0, 9223372036854775807)
+        && exact("-9223372036854775808", 0, -9223372036854775807 - 1) && invalid("1.2")
+        && invalid("9223372036854775808") && invalid("-9223372036854775809")
+        && invalid("1e9999999999999999999999") && invalid("1e-9999999999999999999999")
+        && rejected("01") && rejected("5.") && rejected("+1") && rejected("1e+") && invalid("true")
+}
+
+fn strings() -> Bool
+{
+    let doc = start(
+        utf8("{\"id\": [true, {}, 4],\"item\": null,\"title\": \"\\uD83D\\uDC22é\\n\"}")
+    );
+    let bad = complete(start(utf8("[\r\n  \"🐢\",?]")));
+    done(skip(doc)) && isObject(doc) && isKey(next(doc)) && textValue(field(doc, "title")) == "🐢é\n"
+        && isNull(field(doc, "item")) && isEnd(field(doc, "omitted")) && failed(bad)
+        && row(bad) == 2 && column(bad) == 7 && offset(bad) == 12 && rejected("[1,]")
+        && rejected("{}{}") && rejected("{\"a\" 2}") && rejected("\"\\uD800\"")
+        && rejected("\"\\uDEEF\"") && rejected("\"x\n\"")
+        && failed(complete(start(b"\"\xee\x80\"")))
+}
+
+fn binary() -> Bool
+{
+    let v = view(b"\x01\x02\x03\x04\xff\xff\xff\xff");
+    let w = window(v, 4, 4);
+    let c = cursor(view(utf8("a🐢")));
+    valid(w) && !valid(window(v, 1, 9223372036854775807)) && octet(w, 4) == -1
+        && Word_value(u16le(v, 0)) == 513 && Word_value(i16le(w, 1)) == -1
+        && Word_value(u32le(v, 0)) == 67305985 && Word_value(i32le(w, 0)) == -1
+        && Word_error(i32le(w, 1)) != "" && Word_error(u16le(v, -1)) != ""
+        && Word_value(i64le(v, 0)) == -4227661311 && Wide_high(u64le(v, 0)) == 4294967295
+        && ascii(c) == 97 && ascii(advance(c)) == -2 && scalar(advance(c)) == 128034
+}
+
+fn main() -> Int
+{
+    if numbers() && strings() && binary()
+    {
+        42
+    }
+    else
+    {
+        0
+    }
+}

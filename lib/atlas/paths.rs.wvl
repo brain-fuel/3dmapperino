@@ -1,0 +1,344 @@
+module AtlasPaths
+
+import Browser (
+    Float64,
+    F64Buffer,
+    f,
+    pi,
+    add,
+    sub,
+    mul,
+    div,
+    lt,
+    le,
+    sin,
+    cos,
+    f64New,
+    f64Len,
+    f64Get,
+    f64Set
+)
+import AtlasGeo (
+    Frame,
+    rad
+)
+
+export
+    Batch,
+    index,
+    packLine,
+    visible,
+    pathFor
+
+struct Batch
+{
+    data: F64Buffer,
+    count: Int
+}
+
+struct Stroke
+{
+    used: Int,
+    started: Bool
+}
+
+// Pack [lon,lat] into unit vectors once for all following camera moves.
+// A zero denominator selects unscaled geographic coordinates.
+fn angle(x: Float64, denominator: Int) -> Float64
+{
+    if denominator == 0
+    {
+        mul(x, rad())
+    }
+    else
+    {
+        div(mul(x, pi()), f(denominator))
+    }
+}
+
+fn triple(out: F64Buffer, j: Int, a: Float64, b: Float64, c: Float64) -> Unit
+{
+    let first = f64Set(out, j, a);
+    let second = f64Set(out, j + 1, b);
+    f64Set(out, j + 2, c)
+}
+
+fn packOne(grid: F64Buffer, denom: Int, out: F64Buffer, i: Int) -> Unit
+{
+    let lon = angle(f64Get(grid, 2 * i), denom);
+    let lat = angle(f64Get(grid, 2 * i + 1), denom);
+    let c = cos(lat);
+    triple(out, 3 * i, mul(c, cos(lon)), mul(c, sin(lon)), sin(lat))
+}
+// Split long rings to bound stack depth even without tail-call elimination.
+fn splitGrid(grid: F64Buffer, denom: Int, out: F64Buffer, lo: Int, hi: Int) -> Unit
+{
+    let mid = (lo + hi) / 2;
+    let left = packSpan(grid, denom, out, lo, mid);
+    packSpan(grid, denom, out, mid, hi)
+}
+
+fn packSpan(grid: F64Buffer, denom: Int, out: F64Buffer, lo: Int, hi: Int) -> Unit
+{
+    if hi - lo == 1
+    {
+        packOne(grid, denom, out, lo)
+    }
+    else
+    {
+        splitGrid(grid, denom, out, lo, hi)
+    }
+}
+
+fn packed(grid: F64Buffer, denom: Int, n: Int) -> F64Buffer
+{
+    let out = f64New(n * 3);
+    let ready = packSpan(grid, denom, out, 0, n);
+    out
+}
+
+fn index(grid: F64Buffer) -> F64Buffer
+    requires
+    {
+        f64Len(grid) % 2 == 0
+    }
+{
+    if f64Len(grid) == 0
+    {
+        f64New(0)
+    }
+    else
+    {
+        packed(grid, 0, f64Len(grid) / 2)
+    }
+}
+
+fn packLine(grid: F64Buffer, scale: Int) -> F64Buffer
+    requires
+    {
+        scale > 0 && f64Len(grid) % 2 == 0
+    }
+{
+    if f64Len(grid) == 0
+    {
+        f64New(0)
+    }
+    else
+    {
+        packed(grid, scale * 180, f64Len(grid) / 2)
+    }
+}
+
+// Visible output triples are [source row, screen x, screen y] in source order.
+// The caller may reuse this scratch buffer on every redraw.
+fn emit(out: F64Buffer, count: Int, kind: Int, x: Float64, y: Float64) -> Int
+{
+    let written = triple(out, 3 * count, f(kind), x, y);
+    count + 1
+}
+
+fn inside(x: Float64, limit: Float64) -> Bool
+{
+    le(f(0), x) && le(x, limit)
+}
+
+fn projected(
+    basis: Frame,
+    out: F64Buffer,
+    count: Int,
+    row: Int,
+    x: Float64,
+    y: Float64,
+    z: Float64,
+    k: Float64
+) -> Int
+{
+    let w = Frame_width(basis);
+    let h = Frame_height(basis);
+    let r = Frame_r(basis);
+    let px = add(div(w, f(2)), mul(r, sub(mul(Frame_a(basis), y), mul(Frame_b(basis), x))));
+    let py = sub(div(h, f(2)), mul(r, sub(mul(Frame_c(basis), z), mul(Frame_s(basis), k))));
+    if inside(px, w) && inside(py, h)
+    {
+        emit(out, count, row, px, py)
+    }
+    else
+    {
+        count
+    }
+}
+
+fn visit(basis: Frame, xyz: F64Buffer, out: F64Buffer, count: Int, i: Int) -> Int
+{
+    let j = 3 * i;
+    let x = f64Get(xyz, j);
+    let y = f64Get(xyz, j + 1);
+    let z = f64Get(xyz, j + 2);
+    let k = add(mul(Frame_a(basis), x), mul(Frame_b(basis), y));
+    if lt(add(mul(Frame_c(basis), k), mul(Frame_s(basis), z)), f(0))
+    {
+        count
+    }
+    else
+    {
+        projected(basis, out, count, i, x, y, z, k)
+    }
+}
+
+fn visitSpan(basis: Frame, xyz: F64Buffer, out: F64Buffer, count: Int, lo: Int, hi: Int) -> Int
+{
+    let mid = (lo + hi) / 2;
+    let seen = if lo == mid
+    {
+        count
+    }
+    else
+    {
+        visitSpan(basis, xyz, out, count, lo, mid)
+    };
+    if lo == mid
+    {
+        visit(basis, xyz, out, count, lo)
+    }
+    else
+    {
+        visitSpan(basis, xyz, out, seen, mid, hi)
+    }
+}
+
+fn visible(basis: Frame, xyz: F64Buffer, out: F64Buffer) -> Batch
+    requires
+    {
+        f64Len(xyz) % 3 == 0 && f64Len(out) >= f64Len(xyz)
+    }
+{
+    Batch(
+        out,
+        if f64Len(xyz) == 0
+        {
+            0
+        }
+        else
+        {
+            visitSpan(basis, xyz, out, 0, 0, f64Len(xyz) / 3)
+        }
+    )
+}
+
+// Path triples are [0,x,y] for move, [1,x,y] for line and [2,0,0] for close.
+// Call once per multipart section, submitting commands to the same path.
+// An open way starts a new subpath after crossing the back hemisphere.
+fn draw(basis: Frame, out: F64Buffer, state: Stroke, x: Float64, y: Float64, z: Float64, k: Float64)
+    -> Stroke
+{
+    let r = Frame_r(basis);
+    let px = add(
+        div(Frame_width(basis), f(2)),
+        mul(r, sub(mul(Frame_a(basis), y), mul(Frame_b(basis), x)))
+    );
+    let py = sub(
+        div(Frame_height(basis), f(2)),
+        mul(r, sub(mul(Frame_c(basis), z), mul(Frame_s(basis), k)))
+    );
+    Stroke(
+        emit(
+            out,
+            Stroke_used(state),
+            if Stroke_started(state)
+            {
+                1
+            }
+            else
+            {
+                0
+            },
+            px,
+            py
+        ),
+        true
+    )
+}
+
+fn vertex(basis: Frame, xyz: F64Buffer, out: F64Buffer, closed: Bool, state: Stroke, i: Int) -> Stroke
+{
+    let j = 3 * i;
+    let x = f64Get(xyz, j);
+    let y = f64Get(xyz, j + 1);
+    let z = f64Get(xyz, j + 2);
+    let k = add(mul(Frame_a(basis), x), mul(Frame_b(basis), y));
+    if lt(add(mul(Frame_c(basis), k), mul(Frame_s(basis), z)), f(0))
+    {
+        if closed
+        {
+            state
+        }
+        else
+        {
+            Stroke(Stroke_used(state), false)
+        }
+    }
+    else
+    {
+        draw(basis, out, state, x, y, z, k)
+    }
+}
+
+fn trace(
+    basis: Frame,
+    xyz: F64Buffer,
+    out: F64Buffer,
+    closed: Bool,
+    state: Stroke,
+    lo: Int,
+    hi: Int
+) -> Stroke
+{
+    let mid = (lo + hi) / 2;
+    let left = if lo == mid
+    {
+        state
+    }
+    else
+    {
+        trace(basis, xyz, out, closed, state, lo, mid)
+    };
+    if lo == mid
+    {
+        vertex(basis, xyz, out, closed, state, lo)
+    }
+    else
+    {
+        trace(basis, xyz, out, closed, left, mid, hi)
+    }
+}
+
+fn pathFor(basis: Frame, xyz: F64Buffer, closed: Bool) -> Batch
+    requires
+    {
+        f64Len(xyz) % 3 == 0
+    }
+{
+    let n = f64Len(xyz) / 3;
+    let out = f64New(3 * n + 3);
+    let start = Stroke(0, false);
+    let state = if n == 0
+    {
+        start
+    }
+    else
+    {
+        trace(basis, xyz, out, closed, start, 0, n)
+    };
+    let count = Stroke_used(state);
+    Batch(
+        out,
+        if closed
+        {
+            emit(out, count, 2, f(0), f(0))
+        }
+        else
+        {
+            count
+        }
+    )
+}

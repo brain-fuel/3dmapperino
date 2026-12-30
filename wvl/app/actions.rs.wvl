@@ -1,0 +1,294 @@
+module PageActions
+
+import atlas (
+    Action,
+    Layer,
+    Selection,
+    Road,
+    Atlas
+)
+import AtlasGeo (
+    Pixel
+)
+import AtlasControls (
+    Keys
+)
+import AtlasInteraction (
+    Event,
+    Response,
+    react
+)
+import Browser (
+    Float64
+)
+import AtlasMap (
+    MapModel,
+    center
+)
+import AtlasDecode (
+    integer
+)
+import MapInk (
+    lookupArea,
+    locateRoad
+)
+import AtlasGeometry (
+    Geometry
+)
+import Presentation (
+    starts,
+    tail
+)
+import Widgets (
+    enabled
+)
+import Session (
+    get
+)
+
+export
+    click,
+    keyboard,
+    change,
+    moveBy,
+    wheelAt,
+    resizeMap,
+    double
+
+fn keyboard(code: Text) -> Event
+{
+    Key(
+        Keys(false, false, get("editing") == 1, enabled("results"), enabled("options"), false),
+        code
+    )
+}
+
+fn change(id: Text, v: Text) -> Event
+{
+    ActionEvent(
+        if id == "slider"
+        {
+            Date(integer(v))
+        }
+        else
+        {
+            Compare(integer(v))
+        }
+    )
+}
+
+fn layer(id: Text) -> Layer
+{
+    if id == "borders"
+    {
+        Borders()
+    }
+    else
+    {
+        if id == "places"
+        {
+            Places()
+        }
+        else
+        {
+            if id == "regions"
+            {
+                Regions()
+            }
+            else
+            {
+                if id == "sites"
+                {
+                    Sites()
+                }
+                else
+                {
+                    if id == "contours"
+                    {
+                        Contours()
+                    }
+                    else
+                    {
+                        if id == "roads"
+                        {
+                            Roads()
+                        }
+                        else
+                        {
+                            LocalRoads()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn tool(id: Text, i: Int) -> Action
+{
+    if id == "earlier"
+    {
+        Date(i - 1)
+    }
+    else
+    {
+        if id == "later"
+        {
+            Date(i + 1)
+        }
+        else
+        {
+            if id == "close"
+            {
+                Clear()
+            }
+            else
+            {
+                if id == "cycle"
+                {
+                    Cycle(1)
+                }
+                else
+                {
+                    if id == "enter"
+                    {
+                        Enter()
+                    }
+                    else
+                    {
+                        if id == "measure"
+                        {
+                            MeasureDistance()
+                        }
+                        else
+                        {
+                            Toggle(layer(id))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn button(id: Text, m: MapModel) -> Event
+{
+    if id == "land" || id == "globe"
+    {
+        Mode(id == "globe")
+    }
+    else
+    {
+        if id == "plus" || id == "minus"
+        {
+            Scroll(
+                center(m),
+                if id == "plus"
+                {
+                    700000000
+                }
+                else
+                {
+                    -700000000
+                }
+            )
+        }
+        else
+        {
+            if id == "locate"
+            {
+                Locate()
+            }
+            else
+            {
+                if id == "center"
+                {
+                    CenterPlace()
+                }
+                else
+                {
+                    if id == "roadDate"
+                    {
+                        RoadDate()
+                    }
+                    else
+                    {
+                        ActionEvent(tool(id, Atlas_period(MapModel_state(m))))
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn choose(id: Text, m: MapModel) -> Event
+{
+    if id == "via" || id == "pin-@via"
+    {
+        SelectWay(Way(ViaMaris()))
+    }
+    else
+    {
+        if id == "regional"
+        {
+            SelectWay(Way(Regional()))
+        }
+        else
+        {
+            if id == "international"
+            {
+                SelectWay(Way(International()))
+            }
+            else
+            {
+                if starts(id, "go-")
+                {
+                    Choose(tail(id, 3))
+                }
+                else
+                {
+                    if starts(id, "pin-")
+                    {
+                        Tap(center(m), 1, false, tail(id, 4), false, Nothing(), "")
+                    }
+                    else
+                    {
+                        button(id, m)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn click(id: Text, m: MapModel, p: Pixel, g: Geometry, dragged: Bool) -> Event
+{
+    if id == "map"
+    {
+        Tap(p, 1, dragged, "", false, locateRoad(m, p, g), lookupArea(m, p, g))
+    }
+    else
+    {
+        choose(id, m)
+    }
+}
+
+fn moveBy(m: MapModel, p: Pixel, dx: Float64, dy: Float64, z: Float64) -> Response
+{
+    react(m, Gesture(p, dx, dy, z))
+}
+
+fn wheelAt(m: MapModel, p: Pixel, n: Int, unit: Int, ctrl: Bool) -> Response
+{
+    react(m, Wheel(p, n, unit, ctrl))
+}
+
+fn resizeMap(m: MapModel, w: Int, h: Int) -> Response
+{
+    react(m, Resize(w, h))
+}
+
+fn double(m: MapModel, p: Pixel) -> Response
+{
+    react(m, Twice(p, ""))
+}

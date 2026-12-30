@@ -1,0 +1,272 @@
+module BuildBorders
+
+import AtlasInput (
+    Cursor,
+    input,
+    string,
+    lookupField,
+    raw,
+    skip,
+    at,
+    step,
+    expect,
+    number,
+    decimal,
+    cat,
+    join,
+    quoted,
+    requireInput
+)
+import atlas (
+    paint,
+    stops,
+    Road,
+    road
+)
+
+export
+    main,
+    roads
+
+// Source geometry for the nine dates has already been polygonized, clipped,
+// noded and simplified as a coverage. Keep its rings in source order.
+struct Rows
+{
+    out: Text,
+    rest: Cursor
+}
+
+fn validate(c: Cursor) -> Bool
+{
+    let stop = lookupField(c, "stop");
+    number(lookupField(c, "scale")) == 10000000000000 && number(lookupField(stop, "year")) ==
+        30000000000 && string(lookupField(stop, "source")) == "commons-biblica-13" && string(
+        lookupField(stop, "node")
+    ) == "Event:rob_galilee_arrival"
+}
+
+fn roads() -> Text needs { Input, State }
+{
+    let c = input();
+    let ok = requireInput(validate(c));
+    let parts = raw(lookupField(c, "routes"));
+    join(
+        "{\"scale\":10000,\"stop\":",
+        raw(lookupField(c, "stop")),
+        join(",\"routes\":", parts, "}")
+    )
+}
+
+fn push(kind: Text, a: Text, v: Text) -> Text
+{
+    join(kind, "_push(", join(a, ",\n        ", cat(v, ")")))
+}
+
+fn after(c: Cursor) -> Cursor
+{
+    if at(c) == 44
+    {
+        step(c)
+    }
+    else
+    {
+        c
+    }
+}
+
+fn bounded(c: Cursor) -> Text
+{
+    let n = number(c);
+    let valid = requireInput(n >= 100000000000000 && n < 1000000000000000 && n % 1000000000 == 0);
+    decimal(n / 1000000000)
+}
+
+fn coordinate(c: Cursor) -> Text
+{
+    cat(bounded(c), bounded(expect(skip(c), 44)))
+}
+
+fn advance(c: Cursor) -> Cursor
+{
+    after(skip(expect(skip(c), 44)))
+}
+
+fn points(c: Cursor, nested: Bool, a: Text) -> Text
+{
+    if at(c) == 93
+    {
+        a
+    }
+    else
+    {
+        if nested
+        {
+            points(after(skip(c)), true, cat(a, coordinate(expect(c, 91))))
+        }
+        else
+        {
+            points(advance(c), false, cat(a, coordinate(c)))
+        }
+    }
+}
+// Chunk on vertex boundaries. The compiler's literal scanner has a
+// finite stack, and the largest ring contains 3,425 pairs.
+fn literal(s: Text) -> Text
+{
+    let n = text_len(s);
+    let mid = n / 24 * 12;
+    if n <= 768
+    {
+        quoted(s)
+    }
+    else
+    {
+        join(
+            "text_concat(",
+            join(literal(text_slice(s, 0, mid)), ",\n            ", literal(text_slice(s, mid, n))),
+            ")"
+        )
+    }
+}
+
+fn packed(c: Cursor, way: Bool) -> Text
+{
+    let s = points(expect(c, 91), way, "");
+    let n = text_len(s);
+    let ok = requireInput(
+        n >= 24 && (way || (n >= 48 && text_slice(s, 0, 12) == text_slice(s, n - 12, n)))
+    );
+    literal(s)
+}
+
+fn rings(c: Cursor, a: Text) -> Text
+{
+    if at(c) == 93
+    {
+        a
+    }
+    else
+    {
+        rings(after(skip(c)), push("Lines", a, packed(c, false)))
+    }
+}
+
+fn boundary(c: Cursor) -> Text
+{
+    let id = string(lookupField(c, "id"));
+    let ok = requireInput(paint(id) != "");
+    let context = raw(lookupField(c, "context"));
+    let anchor = expect(lookupField(c, "anchor"), 91);
+    let pos = join(bounded(anchor), ",", bounded(expect(skip(anchor), 44)));
+    let paths = rings(expect(lookupField(c, "rings"), 91), "Lines_empty()");
+    join("Boundary(", join(join(quoted(id), ",", context), ",", join(pos, ",", paths)), ")")
+}
+
+fn areas(c: Cursor, a: Text) -> Rows
+{
+    if at(c) == 93
+    {
+        Rows(a, step(c))
+    }
+    else
+    {
+        areas(after(skip(c)), push("Boundaries", a, boundary(c)))
+    }
+}
+
+fn dates(c: Cursor, i: Int, a: Text) -> Rows
+{
+    if i == stops()
+    {
+        Rows(a, c)
+    }
+    else
+    {
+        more(areas(expect(c, 91), "Boundaries_empty()"), i, a)
+    }
+}
+
+fn more(r: Rows, i: Int, a: Text) -> Rows
+{
+    let name = join("fn date", decimal(i), "() -> Boundaries {\n    ");
+    dates(Rows_rest(r), i + 1, cat(a, join(name, Rows_out(r), "\n}\n")))
+}
+
+fn choose(i: Int) -> Text
+{
+    let s = decimal(i);
+    if i == 8
+    {
+        "date8() } } } } } } } }\n}\n"
+    }
+    else
+    {
+        join(
+            "    if i == ",
+            s,
+            join(
+                " { date",
+                s,
+                cat(
+                    if i == 7
+                    {
+                        "() } else { "
+                    }
+                    else
+                    {
+                        "() } else {\n"
+                    },
+                    choose(i + 1)
+                )
+            )
+        )
+    }
+}
+
+fn part(c: Cursor, name: Text, i: Int) -> Text
+{
+    let kind = road(name, i);
+    join("Route(", join(quoted(name), ",", join(decimal(i), ",", packed(c, true))), ")")
+}
+
+fn parts(c: Cursor, name: Text, i: Int, n: Int, a: Text) -> Text
+{
+    let ok = requireInput((i == n) == (at(c) == 93));
+    if i == n
+    {
+        a
+    }
+    else
+    {
+        parts(after(skip(c)), name, i + 1, n, push("Routes", a, part(c, name, i)))
+    }
+}
+
+fn routes(c: Cursor, name: Text, n: Int, a: Text) -> Text
+{
+    let way = lookupField(c, name);
+    let ok = requireInput(
+        string(lookupField(lookupField(lookupField(way, "source"), "Imported"), "source")) ==
+            "commons-biblica-13"
+    );
+    parts(expect(lookupField(way, "parts"), 91), name, 0, n, a)
+}
+
+fn ways(c: Cursor) -> Text
+{
+    let ok = requireInput(validate(c) && at(skip(c)) < 0);
+    let r = lookupField(c, "routes");
+    let first = routes(r, "International road", 12, "Routes_empty()");
+    join("fn roads() -> Routes {\n    ", routes(r, "Regional road", 21, first), "\n}")
+}
+
+fn main() -> Text needs { Input, State }
+{
+    let head =
+        "module AtlasLines\nimport Cartography (Boundary, Boundaries, Lines, Routes, Route)\nexport borders, roads\n\n";
+    let note =
+        "// Each vertex is six decimal longitude digits followed by six latitude\n// digits, in 1/10000 degrees. Preserve the source part and ring order.\n// Adapted under CC BY-SA 4.0. See public/borders/credits.txt.\n";
+    let r = dates(input(), 0, cat(head, note));
+    let selector = cat("fn borders(i: Int) -> Boundaries {\n", choose(0));
+    join(Rows_out(r), selector, ways(Rows_rest(r)))
+}

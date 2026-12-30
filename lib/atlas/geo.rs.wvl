@@ -1,0 +1,471 @@
+module AtlasGeo
+
+import Browser (
+    Float64,
+    F64Buffer,
+    f,
+    pi,
+    roundInt,
+    add,
+    sub,
+    mul,
+    div,
+    pow,
+    atan2,
+    lt,
+    le,
+    sin,
+    cos,
+    asin,
+    sqrt,
+    floor,
+    f64New,
+    f64Set
+)
+
+export
+    Point,
+    Pixel,
+    Size,
+    View,
+    Frame,
+    Location,
+    Projection,
+    Vector,
+    rad,
+    earthKm,
+    clamp,
+    wrap,
+    view,
+    radius,
+    distance,
+    unit,
+    frame,
+    project,
+    unproject,
+    zoomAt,
+    pan,
+    arc
+
+struct Point
+{
+    lat: Float64,
+    lon: Float64
+}
+
+struct Pixel
+{
+    x: Float64,
+    y: Float64
+}
+
+struct Size
+{
+    width: Float64,
+    height: Float64
+}
+
+struct View
+{
+    center: Point,
+    zoom: Float64
+}
+
+struct Frame
+{
+    a: Float64,
+    b: Float64,
+    c: Float64,
+    s: Float64,
+    r: Float64,
+    width: Float64,
+    height: Float64,
+    longitude: Float64
+}
+
+enum Location
+{
+    Outside,
+    Located(point: Point)
+}
+
+enum Projection
+{
+    Hidden,
+    Shown(pixel: Pixel)
+}
+
+struct Vector
+{
+    x: Float64,
+    y: Float64,
+    z: Float64
+}
+
+// Geographic coordinates are degrees. Positive y points down on the screen.
+fn rad() -> Float64
+{
+    div(pi(), f(180))
+}
+
+fn earthKm() -> Float64
+{
+    div(f(63710088), f(10000))
+}
+
+fn sq(x: Float64) -> Float64
+{
+    mul(x, x)
+}
+
+fn norm(x: Float64, y: Float64) -> Float64
+{
+    sqrt(add(sq(x), sq(y)))
+}
+
+fn clamp(x: Float64, low: Float64, high: Float64) -> Float64
+{
+    if lt(x, low)
+    {
+        low
+    }
+    else
+    {
+        if lt(high, x)
+        {
+            high
+        }
+        else
+        {
+            x
+        }
+    }
+}
+
+fn wrap(lon: Float64) -> Float64
+{
+    sub(lon, mul(f(360), floor(div(add(lon, f(180)), f(360)))))
+}
+
+// Round once at the immutable model boundary, including the longitude seam.
+fn ticks(x: Float64) -> Int
+{
+    roundInt(mul(x, f(1000000000)))
+}
+
+fn degrees(x: Int) -> Float64
+{
+    div(f(x), f(1000000000))
+}
+
+fn bound(x: Int, low: Int, high: Int) -> Int
+{
+    if x < low
+    {
+        low
+    }
+    else
+    {
+        if x > high
+        {
+            high
+        }
+        else
+        {
+            x
+        }
+    }
+}
+
+fn view(raw: View) -> View
+{
+    let p = View_center(raw);
+    let lat = bound(ticks(Point_lat(p)), -89990000000, 89990000000);
+    let lon = ticks(Point_lon(p)) % 360000000000;
+    let wrapped = (lon + 540000000000) % 360000000000 - 180000000000;
+    View(
+        Point(degrees(lat), degrees(wrapped)),
+        degrees(bound(ticks(View_zoom(raw)), 0, 9600000000))
+    )
+}
+
+fn radius(camera: View, size: Size) -> Float64
+    requires
+    {
+        lt(f(0), Size_width(size)) && lt(f(0), Size_height(size))
+    }
+{
+    let w = Size_width(size);
+    let h = Size_height(size);
+    let z = View_zoom(camera);
+    let base = mul(
+        if lt(w, h)
+        {
+            w
+        }
+        else
+        {
+            h
+        },
+        div(f(423), f(1000))
+    );
+    let aspect = clamp(sub(div(h, w), f(1)), f(0), div(f(68), f(100)));
+    let boost = mul(aspect, clamp(div(z, f(5)), f(0), f(1)));
+    mul(mul(base, pow(f(2), z)), add(f(1), boost))
+}
+
+fn frame(camera: View, size: Size) -> Frame
+{
+    let p = View_center(camera);
+    let lon = mul(Point_lon(p), rad());
+    let lat = mul(Point_lat(p), rad());
+    Frame(
+        cos(lon),
+        sin(lon),
+        cos(lat),
+        sin(lat),
+        radius(camera, size),
+        Size_width(size),
+        Size_height(size),
+        Point_lon(p)
+    )
+}
+
+fn project(basis: Frame, p: Point) -> Projection
+{
+    let dl = mul(sub(Point_lon(p), Frame_longitude(basis)), rad());
+    let lat = mul(Point_lat(p), rad());
+    let north = sin(lat);
+    let east = cos(lat);
+    let k = mul(east, cos(dl));
+    let c = Frame_c(basis);
+    let s = Frame_s(basis);
+    let r = Frame_r(basis);
+    if lt(add(mul(k, c), mul(north, s)), f(0))
+    {
+        Hidden()
+    }
+    else
+    {
+        Shown(
+            Pixel(
+                add(div(Frame_width(basis), f(2)), mul(mul(r, east), sin(dl))),
+                sub(div(Frame_height(basis), f(2)), mul(r, sub(mul(north, c), mul(k, s))))
+            )
+        )
+    }
+}
+
+fn unitClamp(x: Float64) -> Float64
+{
+    clamp(x, f(-1), f(1))
+}
+
+fn inverse(basis: Frame, x: Float64, y: Float64, z: Float64) -> Location
+{
+    let c = Frame_c(basis);
+    let s = Frame_s(basis);
+    let lat = asin(unitClamp(add(mul(y, c), mul(z, s))));
+    let dl = atan2(x, sub(mul(z, c), mul(y, s)));
+    Located(Point(div(lat, rad()), wrap(add(Frame_longitude(basis), div(dl, rad())))))
+}
+
+fn horizontal(basis: Frame, p: Pixel) -> Float64
+{
+    div(sub(Pixel_x(p), div(Frame_width(basis), f(2))), Frame_r(basis))
+}
+
+fn vertical(basis: Frame, p: Pixel) -> Float64
+{
+    div(sub(div(Frame_height(basis), f(2)), Pixel_y(p)), Frame_r(basis))
+}
+
+fn depth(x: Float64, y: Float64) -> Float64
+{
+    sub(sub(f(1), sq(x)), sq(y))
+}
+
+fn unproject(basis: Frame, p: Pixel) -> Location
+{
+    let x = horizontal(basis, p);
+    let y = vertical(basis, p);
+    let q = depth(x, y);
+    if lt(q, f(0))
+    {
+        Outside()
+    }
+    else
+    {
+        inverse(basis, x, y, sqrt(q))
+    }
+}
+
+fn reposition(next: View, target: Point, x: Float64, y: Float64) -> View
+{
+    let t = mul(Point_lat(target), rad());
+    let z2 = depth(x, y);
+    let magnitude = if lt(x, f(0))
+    {
+        sub(f(0), x)
+    }
+    else
+    {
+        x
+    };
+    if lt(z2, f(0)) || le(cos(t), magnitude)
+    {
+        next
+    }
+    else
+    {
+        view(
+            View(
+                Point(
+                    div(
+                        sub(
+                            asin(unitClamp(div(sin(t), sqrt(sub(f(1), sq(x)))))),
+                            atan2(y, sqrt(z2))
+                        ),
+                        rad()
+                    ),
+                    sub(Point_lon(target), div(asin(div(x, cos(t))), rad()))
+                ),
+                View_zoom(next)
+            )
+        )
+    }
+}
+
+fn zoomAt(camera: View, size: Size, anchor: Pixel, delta: Float64) -> View
+{
+    let target = unproject(frame(camera, size), anchor);
+    let next = view(View(View_center(camera), add(View_zoom(camera), delta)));
+    let basis = frame(next, size);
+    cases(
+        target,
+        Outside(), next,
+        Located(world), reposition(next, world, horizontal(basis, anchor), vertical(basis, anchor))
+    )
+}
+
+fn pan(camera: View, size: Size, dx: Float64, dy: Float64) -> View
+{
+    let p = View_center(camera);
+    let k = mul(radius(camera, size), rad());
+    let scale = clamp(cos(mul(Point_lat(p), rad())), div(f(1), f(5)), f(1));
+    view(
+        View(
+            Point(add(Point_lat(p), div(dy, k)), sub(Point_lon(p), div(dx, mul(k, scale)))),
+            View_zoom(camera)
+        )
+    )
+}
+
+fn distance(a: Point, b: Point) -> Float64
+{
+    let dlat = mul(sub(Point_lat(a), Point_lat(b)), rad());
+    let dlon = mul(sub(Point_lon(a), Point_lon(b)), rad());
+    let factor = mul(cos(mul(Point_lat(a), rad())), cos(mul(Point_lat(b), rad())));
+    let h = add(sq(sin(div(dlat, f(2)))), mul(factor, sq(sin(div(dlon, f(2))))));
+    mul(mul(f(2), earthKm()), asin(sqrt(clamp(h, f(0), f(1)))))
+}
+
+fn unit(p: Point) -> Vector
+{
+    let lon = mul(Point_lon(p), rad());
+    let lat = mul(Point_lat(p), rad());
+    Vector(mul(cos(lon), cos(lat)), mul(sin(lon), cos(lat)), sin(lat))
+}
+// At antipodes choose the east-pointing tangent to break the tie.
+fn tangent(a: Point, u: Vector, v: Vector, theta: Float64) -> Vector
+{
+    let factor = cos(theta);
+    let x = sub(Vector_x(v), mul(Vector_x(u), factor));
+    let y = sub(Vector_y(v), mul(Vector_y(u), factor));
+    let z = sub(Vector_z(v), mul(Vector_z(u), factor));
+    let len = sqrt(add(add(sq(x), sq(y)), sq(z)));
+    let lon = mul(Point_lon(a), rad());
+    if lt(len, div(f(1), f(10000000000)))
+    {
+        Vector(sub(f(0), sin(lon)), cos(lon), f(0))
+    }
+    else
+    {
+        Vector(div(x, len), div(y, len), div(z, len))
+    }
+}
+
+fn advance(u: Vector, d: Vector, t: Float64) -> Point
+{
+    let c = cos(t);
+    let s = sin(t);
+    let x = add(mul(Vector_x(u), c), mul(Vector_x(d), s));
+    let y = add(mul(Vector_y(u), c), mul(Vector_y(d), s));
+    let z = add(mul(Vector_z(u), c), mul(Vector_z(d), s));
+    Point(div(atan2(z, norm(x, y)), rad()), div(atan2(y, x), rad()))
+}
+
+fn storePoint(dest: F64Buffer, i: Int, p: Point) -> Unit
+{
+    let lon = f64Set(dest, 2 * i, Point_lon(p));
+    f64Set(dest, 2 * i + 1, Point_lat(p))
+}
+
+fn splitArc(dest: F64Buffer, u: Vector, d: Vector, theta: Float64, n: Int, lo: Int, hi: Int) -> Unit
+{
+    let mid = (lo + hi) / 2;
+    let left = interior(dest, u, d, theta, n, lo, mid);
+    interior(dest, u, d, theta, n, mid, hi)
+}
+
+fn interior(dest: F64Buffer, u: Vector, d: Vector, theta: Float64, n: Int, lo: Int, hi: Int) -> Unit
+{
+    if lo + 1 == hi
+    {
+        storePoint(dest, lo, advance(u, d, div(mul(theta, f(lo)), f(n))))
+    }
+    else
+    {
+        splitArc(dest, u, d, theta, n, lo, hi)
+    }
+}
+
+fn samples(a: Point, b: Point, theta: Float64, n: Int) -> F64Buffer
+{
+    let dest = f64New(2 * (n + 1));
+    let u = unit(a);
+    let d = tangent(a, u, unit(b), theta);
+    let first = if n == 1
+    {
+        storePoint(dest, 0, a)
+    }
+    else
+    {
+        interior(dest, u, d, theta, n, 1, n)
+    };
+    let start = storePoint(dest, 0, a);
+    let last = storePoint(dest, n, b);
+    dest
+}
+// Longitude, latitude pairs match the atlas grid. Endpoints are exact.
+fn arc(a: Point, b: Point, n: Int) -> F64Buffer
+    requires
+    {
+        n > 0
+    }
+{
+    let theta = div(distance(a, b), earthKm());
+    samples(
+        a,
+        b,
+        theta,
+        if lt(theta, div(f(1), f(1000000000)))
+        {
+            1
+        }
+        else
+        {
+            n
+        }
+    )
+}

@@ -1,0 +1,146 @@
+module RasterChecks
+
+import RasterPlane (
+    Plane,
+    Filter,
+    Gradient,
+    view,
+    valid,
+    crop,
+    at,
+    generate,
+    contiguous,
+    convolve,
+    gradient,
+    resample,
+    distanceTransform,
+    colorize,
+    over
+)
+import Browser (
+    Float64,
+    F64Buffer,
+    U8Buffer,
+    f,
+    div,
+    f64New,
+    f64Set,
+    u8New,
+    u8Get,
+    u8Set,
+    roundInt,
+    lt,
+    sub,
+    mul
+)
+
+export
+    main,
+    sampling,
+    filters,
+    distances,
+    palette
+
+fn plane(x: Int, y: Int) -> Float64
+{
+    f(2 * x + 6 * y)
+}
+
+fn close(x: Float64, y: Float64) -> Bool
+{
+    let d = sub(x, y);
+    lt(mul(d, d), div(f(1), f(1000000000000)))
+}
+
+fn sampling() -> Bool
+{
+    let src = generate(5, 4, plane);
+    let subplane = crop(src, 1, 1, 2, 2);
+    let owned = contiguous(subplane);
+    let changed = f64Set(Plane_data(src), 6, f(70));
+    let near = resample(owned, 1, 1, Nearest());
+    let smooth = resample(owned, 1, 1, Bilinear());
+    valid(subplane) && Plane_start(subplane) == 6 && Plane_stride(subplane) == 5
+        && !valid(view(Plane_data(src), 2, 2, 19, 2)) && !valid(view(Plane_data(src), 2, 2, 0, 1))
+        && close(at(subplane, 0, 0), f(70)) && close(at(owned, 0, 0), f(8))
+        && close(at(near, 0, 0), f(16)) && close(at(smooth, 0, 0), f(12))
+}
+
+fn kernel() -> F64Buffer
+{
+    let k = f64New(3);
+    let a = f64Set(k, 0, div(f(1), f(4)));
+    let b = f64Set(k, 1, div(f(1), f(2)));
+    let c = f64Set(k, 2, div(f(1), f(4)));
+    k
+}
+
+fn filters() -> Bool
+{
+    let src = generate(4, 3, plane);
+    let slope = gradient(src);
+    let single = gradient(crop(src, 0, 0, 1, 1));
+    let smooth = convolve(src, kernel(), kernel());
+    let shift = f64New(3);
+    let dir = f64Set(shift, 0, f(1));
+    let next = convolve(src, shift, shift);
+    close(at(Gradient_dx(slope), 0, 0), f(2)) && close(at(Gradient_dy(slope), 2, 1), f(6))
+        && close(at(Gradient_dx(single), 0, 0), f(0)) && close(at(Gradient_dy(single), 0, 0), f(0))
+        && close(at(smooth, 0, 0), f(2)) && close(at(smooth, 2, 1), f(10))
+        && close(at(next, 0, 0), f(8)) && close(at(next, 3, 2), f(18))
+}
+
+fn mask(x: Int, y: Int) -> Float64
+{
+    if (x == 1 && y == 1) || (x == 8 && y == 5)
+    {
+        f(1)
+    }
+    else
+    {
+        f(0)
+    }
+}
+
+fn distances() -> Bool
+{
+    let features = generate(10, 7, mask);
+    let all = distanceTransform(features);
+    let empty = distanceTransform(crop(features, 3, 3, 3, 2));
+    let cropped = distanceTransform(crop(features, 1, 1, 4, 5));
+    close(at(all, 1, 1), f(0)) && close(at(all, 8, 6), f(1)) && close(at(all, 0, 5), at(all, 9, 1))
+        && close(at(empty, 2, 1), f(-1)) && close(at(cropped, 3, 4), f(5))
+}
+
+fn colors() -> U8Buffer
+{
+    let table = u8New(8);
+    let red = u8Set(table, 0, 255);
+    let a = u8Set(table, 3, 128);
+    let blue = u8Set(table, 6, 255);
+    let b = u8Set(table, 7, 255);
+    table
+}
+
+fn palette() -> Bool
+{
+    let image = generate(3, 1, plane);
+    let ramp = colorize(image, f(0), f(4), colors());
+    let bg = colorize(image, f(-2), f(-1), colors());
+    let out = over(ramp, bg);
+    u8Get(ramp, 4) == 128 && u8Get(ramp, 6) == 128 && u8Get(ramp, 7) == 192 && u8Get(out, 0) == 128
+        && u8Get(out, 2) == 127 && u8Get(out, 3) == 255 && u8Get(out, 10) == 255
+        && u8Get(out, 11) == 255
+}
+
+fn main() -> Int
+{
+    if sampling() && filters() && distances() && palette()
+    {
+        42
+    }
+    else
+    {
+        0
+    }
+}
