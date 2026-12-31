@@ -85,8 +85,13 @@ fn main() -> Text
         app,
         browserTest("browser", "AtlasRegression", checks, "Atlas checks passed")
     );
+    let graphics = Sources_push(atlas(), "tests/browser/bindings.rs.wvl");
+    let bindings = Targets_push(
+        browser,
+        browserTest("bindings", "AtlasBindings", graphics, "Browser bindings passed")
+    );
     let pure = Sources_push(logic(), "wvl/logic/tests/*.rs.wvl");
-    let rules = Targets_push(browser, test("logic", "AtlasLogicTests.main", pure, "42"));
+    let rules = Targets_push(bindings, test("logic", "AtlasLogicTests.main", pure, "42"));
     let pixels = Sources_push(source("scripts/input.rs.wvl"), "scripts/raster.rs.wvl");
     let tools = Targets_push(rules, test("raster", "BuildRaster.check", pixels, "true"));
     let targets = Targets_push(tools, page("field", "AtlasClient", fieldAtlas()));

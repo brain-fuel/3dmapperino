@@ -6,13 +6,13 @@ Explore the Levant on a globe, compare nine historical snapshots, follow ancient
 
 ## Run locally
 
-Use Wavelet 0.25-dev with the matching standard library and the `project` command. Run from the repository root.
+Use Wavelet 0.25.0-beta.3 or a compatible development build with the matching standard library and the `project` command. Run from the repository root.
 
 ```sh
 wvl project . index --preview -- --port 5173
 ```
 
-Open [the map](http://127.0.0.1:5173/) or [the globe](http://127.0.0.1:5173/?view=globe&year=-853). The [Wavelet manifest](wavelet.rs.wvl) builds to a fresh temporary directory and serves the assets from `public/`. The generated HTML contains the compiler’s browser program. The repository contains only Wavelet source, documentation and data.
+Open [the map](http://127.0.0.1:5173/) or [the globe](http://127.0.0.1:5173/?view=globe&year=-853). The [Wavelet manifest](wavelet.rs.wvl) builds to a fresh temporary directory and serves the assets from `public/`. Wavelet generates the page, browser bindings and startup code in one build. The repository contains only Wavelet source, documentation and data.
 
 Run `wvl project . --list` to list targets. To make a standalone static directory, choose a fresh output path and copy the assets alongside the generated page.
 
@@ -44,7 +44,10 @@ Run the following targets. The first two check for `42` and `true`. The browser 
 wvl project . logic
 wvl project . raster
 wvl project . browser -- --wait 1800
+wvl project . bindings -- --wait 1600
 ```
+
+The [bindings test](docs/atlas.md#browser-bindings) uses WebGL 2 to check the rendered globe and all three studies.
 
 The [regression page](tests/page.rs.wvl) checks spherical geometry, navigation, place lookup, measurement, raster sampling, road grouping, closed rings, distinct colors at shared vertices and site geometry.
 

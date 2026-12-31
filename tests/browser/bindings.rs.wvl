@@ -1,0 +1,141 @@
+module AtlasBindings
+
+import Application (
+    Environment,
+    Event,
+    Commands,
+    none
+)
+import Browser (
+    U8Buffer,
+    u8Get,
+    u8Len
+)
+import DOM (
+    create,
+    append,
+    setAttr,
+    getInt,
+    setInt,
+    find,
+    setText
+)
+import WebGL2 (
+    Context,
+    readRGBA,
+    dispose,
+    ready
+)
+import Relief (
+    setupRelief,
+    drawRelief,
+    loaded
+)
+import StudyRenderer (
+    renderStudy,
+    releaseStudy
+)
+import SiteCamera (
+    reset,
+    resize
+)
+import AtlasMap (
+    MapModel,
+    openMap
+)
+import GazetteerAsset (
+    preview
+)
+
+export
+    init,
+    update,
+    render
+
+struct Model
+{
+    map: MapModel,
+    tile: Text
+}
+
+struct Transition
+{
+    model: Model,
+    commands: Commands
+}
+
+fn init(env: Environment) -> Transition
+{
+    Transition(Model(openMap(256, 256, -853, true, preview(), false), ""), none())
+}
+
+fn update(m: Model, e: Event) -> Transition
+{
+    let next = if Event_kind(e) == "load"
+    {
+        with_Model_tile(m, Event_id(e))
+    }
+    else
+    {
+        m
+    };
+    Transition(next, none())
+}
+
+fn canvas(name: Text) -> Bool
+{
+    let e = create("canvas");
+    setAttr(e, "id", name) && setInt(e, "width", 256) && setInt(e, "height", 256)
+        && append(find("app"), e)
+}
+
+// Read while the frame is still current. Check a grid of alpha samples
+// for both the silhouette and the transparent background.
+fn contains(pixels: U8Buffer, i: Int, opaque: Bool) -> Bool
+{
+    let alpha = 4 * ((8 + 16 * (i / 16)) * 256 + 8 + 16 * (i % 16)) + 3;
+    alpha < u8Len(pixels)
+        && ((u8Get(pixels, alpha) > 0) == opaque || contains(pixels, i + 1, opaque))
+}
+
+fn silhouette(c: Context) -> Bool
+{
+    let pixels = readRGBA(c, 0, 0, 256, 256);
+    contains(pixels, 0, true) && contains(pixels, 0, false)
+}
+
+fn study(i: Int) -> Bool
+{
+    let drawn = renderStudy(i, reset(i), resize(i, 256, 256));
+    let c = Context(getInt(find("model"), "data-device0", 0));
+    let visible = drawn && ready(c) && silhouette(c);
+    releaseStudy() && !ready(c) && visible
+}
+
+fn textured(c: Context) -> Bool
+{
+    let center = readRGBA(c, 128, 128, 1, 1);
+    // The untextured globe has a flat blue fallback. The camera faces land.
+    u8Get(center, 0) > 64 && u8Get(center, 3) == 255
+}
+
+fn finish(m: Model) -> Bool
+{
+    let c = Context(getInt(find("relief"), "data-device", 0));
+    let earth = loaded(Model_tile(m)) && drawRelief(Model_map(m)) && textured(c);
+    let closed = dispose(c) && !ready(c);
+    earth && closed && study(0) && study(1) && study(2)
+        && setText(find("app"), "Browser bindings passed")
+}
+
+fn render(m: Model) -> Bool
+{
+    if Model_tile(m) == ""
+    {
+        canvas("relief") && canvas("model") && setupRelief() && drawRelief(Model_map(m))
+    }
+    else
+    {
+        finish(m)
+    }
+}

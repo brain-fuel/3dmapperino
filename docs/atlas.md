@@ -4,7 +4,7 @@ The [library](../lib/atlas/README.md) and the [application](../wvl/app/page.rs.w
 
 ## Check a change
 
-Run these from the project root with Wavelet 0.25-dev. The preview and browser tests use external temporary output directories.
+Run these from the project root with Wavelet 0.25.0-beta.3 or a compatible development build. The preview and browser tests use external temporary output directories.
 
 ```sh
 wvl project . --list
@@ -16,6 +16,7 @@ wvl spec suite tests/lawspec/model.rs.wvl --prove
 wvl project . topology
 wvl project . planes
 wvl project . browser -- --wait 1200
+wvl project . bindings -- --wait 1600
 ```
 
 The [reader](../tests/library/reader.rs.wvl) tests checked integer conversion, byte windows, malformed input, aliases and road grouping. The [finite checks](../tests/lawspec/finite.rs.wvl) exercise date clamping, cycling, era order and a deliberate counterexample. The [LawSpec comparison](../tests/lawspec/api.rs.wvl) compares the [period and border model](../tests/lawspec/model.rs.wvl) with the actual state transitions. Z3 proves claims about the model. The implementation comparison covers the stated finite domain.
@@ -40,7 +41,11 @@ wvl app RetainedMap lib/atlas/{geo,paths}.rs.wvl wvl/atlas.rs.wvl wvl/logic/*.rs
 
 Replay 300 one-pixel eastward pans, date indices 0 through 8 and the five inputs En, En-, En-g, En-ge and En-gedi. The expected inspection string is `1082/314/1/8/33452829300`. Compare two isolated mounts and a headless replay. The inspection covers a summary of the model. Count large spatial allocations independently to check reuse.
 
-The [interoperation experiments](../examples/interop/) retain the older Three.js and terrain emitters for comparison. They are outside the page builds.
+## Browser bindings
+
+The `index` target compiles [BibleAtlas](../wvl/app/page.rs.wvl) into a self-mounting page. The application imports typed Wavelet APIs for the DOM, assets and WebGL 2. Wavelet supplies the browser adapters during the build and runs the retained model. There is no separate script to append or Three.js dependency to install.
+
+The [bindings check](../tests/browser/bindings.rs.wvl) exercises the same [relief](../wvl/app/relief.rs.wvl) and [study](../wvl/app/study_renderer.rs.wvl) renderers as the atlas. It waits for the globe preview to load, checks its center pixel, then draws and releases each of the three studies. The checks sample opaque and transparent pixels before presentation and verify that released devices are closed. This target needs WebGL 2. The default `browser` target covers the atlas logic separately.
 
 ## Migration gates
 
