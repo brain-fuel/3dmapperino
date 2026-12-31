@@ -1,0 +1,174 @@
+unit atlas.picking
+
+handle Scene
+
+type Pick is a record
+{
+  id of type Text
+  index of type Int32
+}
+end type
+
+start of type () -> Scene
+survey of type Scene -> Text -> Bool -> Scene
+invisible of type Scene -> Scene
+later of type Scene -> Scene
+pick of type Scene -> Int16 -> Int16 -> Pick
+selectHit of type Scene -> Pick -> Scene
+toggleLayer of type Scene -> Text -> Scene
+selection of type Scene -> Pick
+visible of type Scene -> Text -> Bool
+
+overlap of type Bool -> Scene
+route of type () -> Scene
+acrossSeam of type Scene -> Int16 -> Int16 -> Pick
+
+law "|An empty globe has no target anywhere| is
+  definition:
+    for all (x of type Int16) (y of type Int16) =>
+      pick (start ()) x y = Pick "" -1
+    end for all
+  end definition
+end law
+
+law "|The top painted edge covers the earlier pin and survey| is
+  definition:
+    for all (shown of type Bool) =>
+      let s = overlap shown in
+        let id = if shown then "detail" else "base" end if in
+          pick s 200 200 = Pick id 1
+          and pick s 200 209 = Pick id 0
+          and pick (invisible s) 200 200 = Pick id 1
+        end let
+      end let
+    end for all
+  end definition
+end law
+
+law "|A projected stroke stops at its endpoints and uses pixel distance| is
+  definition:
+    let s = overlap true in
+      pick s 250 206 = Pick "detail" 1
+      and pick s 250 208 = Pick "" -1
+      and pick s 290 200 = Pick "detail" 1
+      and pick s 295 200 = Pick "" -1
+      and pick s 290 206 = Pick "" -1
+    end let
+  end definition
+end law
+
+law "|Hidden endpoints cannot paint a chord across the globe| is
+  definition:
+    let s = overlap true in
+      pick s 200 200 = Pick "detail" 1
+      and pick s 200 115 = Pick "detail" 1
+      and pick s 200 285 = Pick "detail" 3
+      and pick s 208 285 = Pick "" -1
+    end let
+  end definition
+end law
+
+law "|A user layer can be picked and selected by its own identifier| is
+  definition:
+    for all (id of type Text) =>
+      let s = survey (start ()) id true in
+        let h = pick s 200 200 in
+          h = if id = "" then Pick "" -1 else Pick id 1 end if
+          and selection (selectHit s h) = h
+        end let
+      end let
+    end for all
+  end definition
+end law
+
+law "|Selecting an exact index preserves both layers and the input| is
+  definition:
+    let s = overlap true in
+      let edge = selectHit s (pick s 200 200) in
+        let pin = selectHit edge (pick s 200 209) in
+          selection s = Pick "base" -1
+          and selection edge = Pick "detail" 1
+          and selection pin = Pick "detail" 0
+          and visible pin "base" and visible pin "detail"
+        end let
+      end let
+    end let
+  end definition
+end law
+
+law "|Unknown hidden and expired targets cannot steal selection| is
+  definition:
+    let s = overlap false in
+      let active = selectHit s (Pick "base" 1) in
+        let old = pick (overlap true) 200 200 in
+          selection (selectHit active old) = selection active
+          and selection (selectHit active (Pick "other" 0)) = selection active
+          and selection (toggleLayer active "missing") = selection active
+          and selection (selectHit active (Pick "" -1)) = selection active
+          and selection (selectHit (later (overlap true)) old) = Pick "base" -1
+          and pick (later (overlap true)) 200 200 = Pick "" -1
+        end let
+      end let
+    end let
+  end definition
+end law
+
+law "|Only an in-range feature can change the active layer| is
+  definition:
+    for all (i of type Int32) =>
+      let s = overlap true in
+        selection (selectHit s (Pick "detail" i)) =
+          if i >= 0 and i < 4 then Pick "detail" i else Pick "base" -1 end if
+      end let
+    end for all
+  end definition
+end law
+
+law "|Enabling visits the first feature and disabling uncovers the base| is
+  definition:
+    let on = toggleLayer (overlap false) "detail" in
+      let off = toggleLayer on "detail" in
+        selection on = Pick "detail" 0
+        and visible on "detail" and visible on "base"
+        and selection off = Pick "detail" 0
+        and visible off "base"
+        and pick off 200 200 = Pick "base" 1
+      end let
+    end let
+  end definition
+end law
+
+law "|A dated provider projects through the longitude seam only when shown| is
+  definition:
+    let hidden = route () in
+      let shown = toggleLayer hidden "route" in
+        let next = later shown in
+          acrossSeam hidden 282 150 = Pick "base" 3
+          and selection shown = Pick "route" 0
+          and acrossSeam shown 282 159 = Pick "route" 0
+          and acrossSeam shown 282 161 = Pick "" -1
+          and acrossSeam shown 300 62 = Pick "route" 1
+          and acrossSeam shown 300 238 = Pick "route" 1
+          and acrossSeam shown -1 62 = Pick "" -1
+          and acrossSeam shown 600 62 = Pick "" -1
+          and acrossSeam next 282 150 = Pick "" -1
+          and selection next = Pick "route" -1
+        end let
+      end let
+    end let
+  end definition
+end law
+
+law "|An empty provider can still be activated and toggled| is
+  definition:
+    let initial = later (route ()) in
+      let enabled = toggleLayer initial "route" in
+        visible enabled "route"
+        and selection enabled = Pick "route" -1
+        and selection (selectHit enabled (Pick "route" 0)) = selection enabled
+      end let
+    end let
+  end definition
+end law
+
+end unit

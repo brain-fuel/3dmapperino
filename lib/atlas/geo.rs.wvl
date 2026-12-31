@@ -42,6 +42,7 @@ export
     unit,
     frame,
     project,
+    micro,
     unproject,
     zoomAt,
     pan,
@@ -231,6 +232,11 @@ fn frame(camera: View, size: Size) -> Frame
     )
 }
 
+fn micro(longitude: Int, latitude: Int) -> Point
+{
+    Point(div(f(latitude), f(1000000)), div(f(longitude), f(1000000)))
+}
+
 fn project(basis: Frame, p: Point) -> Projection
 {
     let dl = mul(sub(Point_lon(p), Frame_longitude(basis)), rad());
@@ -250,7 +256,10 @@ fn project(basis: Frame, p: Point) -> Projection
         Shown(
             Pixel(
                 add(div(Frame_width(basis), f(2)), mul(mul(r, east), sin(dl))),
-                sub(div(Frame_height(basis), f(2)), mul(r, sub(mul(north, c), mul(k, s))))
+                sub(
+                    div(Frame_height(basis), f(2)),
+                    mul(r, sub(mul(north, c), mul(k, s)))
+                )
             )
         )
     }
@@ -267,7 +276,12 @@ fn inverse(basis: Frame, x: Float64, y: Float64, z: Float64) -> Location
     let s = Frame_s(basis);
     let lat = asin(unitClamp(add(mul(y, c), mul(z, s))));
     let dl = atan2(x, sub(mul(z, c), mul(y, s)));
-    Located(Point(div(lat, rad()), wrap(add(Frame_longitude(basis), div(dl, rad())))))
+    Located(
+        Point(
+            div(lat, rad()),
+            wrap(add(Frame_longitude(basis), div(dl, rad())))
+        )
+    )
 }
 
 fn horizontal(basis: Frame, p: Pixel) -> Float64
@@ -323,7 +337,8 @@ fn reposition(next: View, target: Point, x: Float64, y: Float64) -> View
                 Point(
                     div(
                         sub(
-                            asin(unitClamp(div(sin(t), sqrt(sub(f(1), sq(x)))))),
+                            asin(unitClamp(div(sin(t), sqrt(sub(f(1),\
+| sq(x)))))),
                             atan2(y, sqrt(z2))
                         ),
                         rad()
@@ -344,7 +359,12 @@ fn zoomAt(camera: View, size: Size, anchor: Pixel, delta: Float64) -> View
     cases(
         target,
         Outside(), next,
-        Located(world), reposition(next, world, horizontal(basis, anchor), vertical(basis, anchor))
+        Located(world), reposition(
+            next,
+            world,
+            horizontal(basis, anchor),
+            vertical(basis, anchor)
+        )
     )
 }
 
@@ -355,7 +375,10 @@ fn pan(camera: View, size: Size, dx: Float64, dy: Float64) -> View
     let scale = clamp(cos(mul(Point_lat(p), rad())), div(f(1), f(5)), f(1));
     view(
         View(
-            Point(add(Point_lat(p), div(dy, k)), sub(Point_lon(p), div(dx, mul(k, scale)))),
+            Point(
+                add(Point_lat(p), div(dy, k)),
+                sub(Point_lon(p), div(dx, mul(k, scale)))
+            ),
             View_zoom(camera)
         )
     )
@@ -365,8 +388,12 @@ fn distance(a: Point, b: Point) -> Float64
 {
     let dlat = mul(sub(Point_lat(a), Point_lat(b)), rad());
     let dlon = mul(sub(Point_lon(a), Point_lon(b)), rad());
-    let factor = mul(cos(mul(Point_lat(a), rad())), cos(mul(Point_lat(b), rad())));
-    let h = add(sq(sin(div(dlat, f(2)))), mul(factor, sq(sin(div(dlon, f(2))))));
+    let factor = mul(
+        cos(mul(Point_lat(a), rad())),
+        cos(mul(Point_lat(b), rad()))
+    );
+    let h = add(sq(sin(div(dlat, f(2)))), mul(factor, sq(sin(div(dlon,\
+| f(2))))));
     mul(mul(f(2), earthKm()), asin(sqrt(clamp(h, f(0), f(1)))))
 }
 
@@ -411,14 +438,30 @@ fn storePoint(dest: F64Buffer, i: Int, p: Point) -> Unit
     f64Set(dest, 2 * i + 1, Point_lat(p))
 }
 
-fn splitArc(dest: F64Buffer, u: Vector, d: Vector, theta: Float64, n: Int, lo: Int, hi: Int) -> Unit
+fn splitArc(
+    dest: F64Buffer,
+    u: Vector,
+    d: Vector,
+    theta: Float64,
+    n: Int,
+    lo: Int,
+    hi: Int
+) -> Unit
 {
     let mid = (lo + hi) / 2;
     let left = interior(dest, u, d, theta, n, lo, mid);
     interior(dest, u, d, theta, n, mid, hi)
 }
 
-fn interior(dest: F64Buffer, u: Vector, d: Vector, theta: Float64, n: Int, lo: Int, hi: Int) -> Unit
+fn interior(
+    dest: F64Buffer,
+    u: Vector,
+    d: Vector,
+    theta: Float64,
+    n: Int,
+    lo: Int,
+    hi: Int
+) -> Unit
 {
     if lo + 1 == hi
     {

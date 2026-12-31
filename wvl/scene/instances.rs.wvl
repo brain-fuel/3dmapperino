@@ -1,81 +1,281 @@
 module SiteInstances
-import Browser (Float64, F64Buffer, f, add, div, mul, lt, pow, f64New, f64Set)
-import SitePieces (Part, Parts, pieces)
-export Geometry, Batch, Batches, batches, instances, Scene, scene, Lighting, Environment, environment
+
+import Browser (
+    Float64,
+    F64Buffer,
+    f,
+    add,
+    div,
+    mul,
+    lt,
+    pow,
+    f64New,
+    f64Set
+)
+import SitePieces (
+    Part,
+    Parts,
+    pieces
+)
+
+export
+    Geometry,
+    Batch,
+    Batches,
+    batches,
+    instances,
+    Scene,
+    scene,
+    Lighting,
+    Environment,
+    environment
 
 // Primitive dimensions are unit sized. Each nonempty batch supplies
 // column-major affine transforms and a linear RGB triple per instance.
-enum Geometry { RoundedBox(segments: Int, radius: Float64), Frustum(top: Float64, base: Float64, segments: Int) }
-struct Batch { kind: Text, geometry: Geometry, count: Int, matrices: F64Buffer, rgb: F64Buffer }
+enum Geometry
+{
+    RoundedBox(segments: Int, radius: Float64),
+    Frustum(top: Float64, base: Float64, segments: Int)
+}
+
+struct Batch
+{
+    kind: Text,
+    geometry: Geometry,
+    count: Int,
+    matrices: F64Buffer,
+    rgb: F64Buffer
+}
+
 type Batches = Vec<Batch>
-struct Lighting { color: Text, strength: Float64, x: Int, y: Int, z: Int, shadowPixels: Int, halfExtent: Int, near: Int, far: Int, normalBias: Float64, bias: Float64, radius: Int }
-struct Environment { roughness: Float64, sky: Text, ground: Text, ambient: Float64, sun: Lighting, alpha: Bool, antialias: Bool, shadows: Bool }
-struct Scene { meshes: Batches, settings: Environment }
-struct Inputs { rows: Parts, kind: Text }
 
-fn ratio(a: Int, b: Int) -> Float64 { div(f(a),f(b)) }
-fn environment() -> Environment {
-    let sun = Lighting("#ffefce", ratio(265,100), 65,100,-52, 2048,82,1,250,ratio(85,1000),ratio(-14,100000),3);
-    Environment(ratio(83,100),"#fff9ef","#ffdeb8",ratio(165,100),sun,true,true,true)
+struct Lighting
+{
+    color: Text,
+    strength: Float64,
+    x: Int,
+    y: Int,
+    z: Int,
+    shadowPixels: Int,
+    halfExtent: Int,
+    near: Int,
+    far: Int,
+    normalBias: Float64,
+    bias: Float64,
+    radius: Int
 }
 
-fn nibble(s: Text, i: Int) -> Int {
-    let c = char_code(text_at(s,i));
-    if c <= 57 { c-48 } else { c-87 }
-}
-fn channel(s: Text, i: Int) -> Float64 {
-    let c = ratio(16*nibble(s,i)+nibble(s,i+1),255);
-    if lt(c,ratio(4045,100000)) { mul(c,ratio(773993808,10000000000)) }
-    else { pow(add(mul(c,ratio(9478672986,10000000000)),ratio(521327014,10000000000)),ratio(24,10)) }
+struct Environment
+{
+    roughness: Float64,
+    sky: Text,
+    ground: Text,
+    ambient: Float64,
+    sun: Lighting,
+    alpha: Bool,
+    antialias: Bool,
+    shadows: Bool
 }
 
-fn store(b: Batch, i: Int, p: Part) -> Int {
+struct Scene
+{
+    meshes: Batches,
+    settings: Environment
+}
+
+struct Inputs
+{
+    rows: Parts,
+    kind: Text
+}
+
+fn ratio(a: Int, b: Int) -> Float64
+{
+    div(f(a), f(b))
+}
+
+fn environment() -> Environment
+{
+    let sun = Lighting(
+        "#ffefce",
+        ratio(265, 100),
+        65,
+        100,
+        -52,
+        2048,
+        82,
+        1,
+        250,
+        ratio(85, 1000),
+        ratio(-14, 100000),
+        3
+    );
+    Environment(
+        ratio(83, 100),
+        "#fff9ef",
+        "#ffdeb8",
+        ratio(165, 100),
+        sun,
+        true,
+        true,
+        true
+    )
+}
+
+fn nibble(s: Text, i: Int) -> Int
+{
+    let c = char_code(text_at(s, i));
+    if c <= 57
+    {
+        c - 48
+    }
+    else
+    {
+        c - 87
+    }
+}
+
+fn channel(s: Text, i: Int) -> Float64
+{
+    let c = ratio(16 * nibble(s, i) + nibble(s, i + 1), 255);
+    if lt(c, ratio(4045, 100000))
+    {
+        mul(c, ratio(773993808, 10000000000))
+    }
+    else
+    {
+        pow(
+            add(
+                mul(c, ratio(9478672986, 10000000000)),
+                ratio(521327014, 10000000000)
+            ),
+            ratio(24, 10)
+        )
+    }
+}
+
+fn store(b: Batch, i: Int, p: Part) -> Int
+{
     let matrix = Batch_matrices(b);
-    let x = f64Set(matrix,16*i,Part_width(p));
-    let y = f64Set(matrix,16*i+5,Part_height(p));
-    let z = f64Set(matrix,16*i+10,Part_depth(p));
-    let tx = f64Set(matrix,16*i+12,Part_x(p));
-    let ty = f64Set(matrix,16*i+13,Part_y(p));
-    let tz = f64Set(matrix,16*i+14,Part_z(p));
-    let w = f64Set(matrix,16*i+15,f(1));
+    let x = f64Set(matrix, 16 * i, Part_width(p));
+    let y = f64Set(matrix, 16 * i + 5, Part_height(p));
+    let z = f64Set(matrix, 16 * i + 10, Part_depth(p));
+    let tx = f64Set(matrix, 16 * i + 12, Part_x(p));
+    let ty = f64Set(matrix, 16 * i + 13, Part_y(p));
+    let tz = f64Set(matrix, 16 * i + 14, Part_z(p));
+    let w = f64Set(matrix, 16 * i + 15, f(1));
     let ink = Part_color(p);
     let colors = Batch_rgb(b);
-    let r = f64Set(colors,3*i,channel(ink,1));
-    let g = f64Set(colors,3*i+1,channel(ink,3));
-    let blue = f64Set(colors,3*i+2,channel(ink,5));
-    i+1
+    let r = f64Set(colors, 3 * i, channel(ink, 1));
+    let g = f64Set(colors, 3 * i + 1, channel(ink, 3));
+    let blue = f64Set(colors, 3 * i + 2, channel(ink, 5));
+    i + 1
 }
 
 // A count pass makes each allocation exact. Fill in source order, using
 // balanced recursion so stack use grows with log(number of instances).
-fn count(q: Inputs, lo: Int, hi: Int) -> Int {
-    let mid = (lo+hi)/2;
-    if lo == hi { 0 } else { if hi-lo == 1 {
-        if Part_kind(Parts_get(Inputs_rows(q),lo)) == Inputs_kind(q) { 1 } else { 0 }
-    } else { count(q,lo,mid) + count(q,mid,hi) } }
+fn count(q: Inputs, lo: Int, hi: Int) -> Int
+{
+    let mid = (lo + hi) / 2;
+    if lo == hi
+    {
+        0
+    }
+    else
+    {
+        if hi - lo == 1
+        {
+            if Part_kind(Parts_get(Inputs_rows(q), lo)) == Inputs_kind(q)
+            {
+                1
+            }
+            else
+            {
+                0
+            }
+        }
+        else
+        {
+            count(q, lo, mid) + count(q, mid, hi)
+        }
+    }
 }
-fn write_one(b: Batch, i: Int, p: Part) -> Int {
-    if Part_kind(p) == Batch_kind(b) { store(b,i,p) } else { i }
+
+fn write_one(b: Batch, i: Int, p: Part) -> Int
+{
+    if Part_kind(p) == Batch_kind(b)
+    {
+        store(b, i, p)
+    }
+    else
+    {
+        i
+    }
 }
-fn fill(rows: Parts, b: Batch, lo: Int, hi: Int, i: Int) -> Int {
-    let mid = (lo+hi)/2;
-    if lo == hi { i } else { if hi-lo == 1 { write_one(b,i,Parts_get(rows,lo)) }
-    else { fill(rows,b,mid,hi,fill(rows,b,lo,mid,i)) } }
+
+fn fill(rows: Parts, b: Batch, lo: Int, hi: Int, i: Int) -> Int
+{
+    let mid = (lo + hi) / 2;
+    if lo == hi
+    {
+        i
+    }
+    else
+    {
+        if hi - lo == 1
+        {
+            write_one(b, i, Parts_get(rows, lo))
+        }
+        else
+        {
+            fill(rows, b, mid, hi, fill(rows, b, lo, mid, i))
+        }
+    }
 }
-fn finish(out: Batches, b: Batch, written: Int) -> Batches requires { written == Batch_count(b) } {
-    if written == 0 { out } else { Batches_push(out,b) }
+
+fn finish(out: Batches, b: Batch, written: Int) -> Batches
+    requires
+    {
+        written == Batch_count(b)
+    }
+{
+    if written == 0
+    {
+        out
+    }
+    else
+    {
+        Batches_push(out, b)
+    }
 }
-fn batch(out: Batches, rows: Parts, k: Text, geo: Geometry) -> Batches {
-    let n = count(Inputs(rows,k),0,Parts_len(rows));
-    let b = Batch(k,geo,n,f64New(16*n),f64New(3*n));
-    finish(out,b,fill(rows,b,0,Parts_len(rows),0))
+
+fn batch(out: Batches, rows: Parts, k: Text, geo: Geometry) -> Batches
+{
+    let n = count(Inputs(rows, k), 0, Parts_len(rows));
+    let b = Batch(k, geo, n, f64New(16 * n), f64New(3 * n));
+    finish(out, b, fill(rows, b, 0, Parts_len(rows), 0))
 }
-fn batches(rows: Parts) -> Batches {
-    let half = ratio(1,2);
-    let boxes = batch(Batches_empty(),rows,"block",RoundedBox(1,ratio(35,1000)));
-    let drums = batch(boxes,rows,"round",Frustum(half,half,24));
-    let bowls = batch(drums,rows,"bowl",Frustum(half,ratio(29,100),24));
-    batch(bowls,rows,"cap",Frustum(ratio(12,100),half,12))
+
+fn batches(rows: Parts) -> Batches
+{
+    let half = ratio(1, 2);
+    let boxes = batch(
+        Batches_empty(),
+        rows,
+        "block",
+        RoundedBox(1, ratio(35, 1000))
+    );
+    let drums = batch(boxes, rows, "round", Frustum(half, half, 24));
+    let bowls = batch(drums, rows, "bowl", Frustum(half, ratio(29, 100), 24));
+    batch(bowls, rows, "cap", Frustum(ratio(12, 100), half, 12))
 }
-fn instances(site: Int) -> Batches { batches(pieces(site)) }
-fn scene(site: Int) -> Scene { Scene(instances(site),environment()) }
+
+fn instances(site: Int) -> Batches
+{
+    batches(pieces(site))
+}
+
+fn scene(site: Int) -> Scene
+{
+    Scene(instances(site), environment())
+}

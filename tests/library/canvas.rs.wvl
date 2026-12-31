@@ -1,0 +1,60 @@
+module SurveyCanvas
+
+import Browser (
+    f,
+    u8Len,
+    u8Get
+)
+import DOM (
+    Element,
+    Canvas,
+    create,
+    append,
+    find,
+    canvas,
+    fit,
+    setText
+)
+import CanvasPaths (
+    readRGBA
+)
+
+export
+    surface,
+    pixel,
+    clearAt,
+    report
+
+fn surface() -> Element
+{
+    let e = create("canvas");
+    let mounted = append(find("app"), e) && fit(canvas(e), f(400), f(400),\
+| f(1));
+    e
+}
+
+fn pixel(c: Canvas, x: Int, y: Int, r: Int, g: Int, b: Int) -> Bool
+{
+    let data = readRGBA(c, x, y, 1, 1);
+    u8Len(data) == 4 && u8Get(data, 0) == r && u8Get(data, 1) == g
+        && u8Get(data, 2) == b && u8Get(data, 3) == 255
+}
+
+fn clearAt(c: Canvas, x: Int, y: Int) -> Bool
+{
+    let data = readRGBA(c, x, y, 1, 1);
+    u8Len(data) == 4 && u8Get(data, 3) == 0
+}
+
+fn report(name: Text, ok: Bool) -> Bool
+{
+    let verdict = if ok
+    {
+        " checks passed"
+    }
+    else
+    {
+        " checks failed"
+    };
+    setText(find("app"), text_concat(name, verdict)) && ok
+}

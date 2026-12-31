@@ -1,6 +1,6 @@
 # Wavelet data tools
 
-Run from the project root with Wavelet 0.25-dev. The scripts use `wvl exec` and standard input and output. The compiler accepts named modules ending in `.rs.wvl`. The commands below use zsh or Bash. Outputs go to a fresh temporary directory so a malformed input cannot truncate a shipped table.
+Run from the project root with the [pinned Wavelet kit](../README.md#run-locally). The scripts use `wvl exec` and standard input and output. The compiler accepts named modules ending in `.rs.wvl`. The commands below use zsh or Bash. Outputs go to a fresh temporary directory so a malformed input cannot truncate a shipped table.
 
 ## Regenerate the place table
 
@@ -13,6 +13,7 @@ places=(scripts/{input,places}.rs.wvl wvl/atlas.rs.wvl wvl/logic/{search,gazette
 wvl exec BuildPlaces.main "${places[@]}" < "$out/gazetteer.json" > "$out/rows.rs.wvl"
 wvl exec BuildPlaces.major "${places[@]}" < "$out/gazetteer.json" > "$out/major.json"
 wvl exec BuildPlaces.secondary "${places[@]}" < "$out/gazetteer.json" > "$out/places.json"
+wvl format "$out/rows.rs.wvl"
 cmp "$out/rows.rs.wvl" wvl/data/rows.rs.wvl
 cmp "$out/major.json" public/major.json
 cmp "$out/places.json" public/places.json
@@ -42,6 +43,7 @@ The next processing step still needs polygon repair, clipping, shared-edge simpl
 ```sh
 cat public/borders/{-1399,-1011,-996,-948,-931,-853,-586,-1,30}.json public/roads.json |
   wvl exec BuildBorders.main "${borders[@]}" > "$out/lines.rs.wvl"
+wvl format "$out/lines.rs.wvl"
 cmp "$out/lines.rs.wvl" wvl/data/lines.rs.wvl
 ```
 
@@ -49,7 +51,7 @@ cmp "$out/lines.rs.wvl" wvl/data/lines.rs.wvl
 
 ## Inspect Natural Earth inputs
 
-Set `WVL_STDLIB` to the Wavelet kit’s `source/stdlib` directory. For a user installation under `~/.local`, use `export WVL_STDLIB="$HOME/.local/share/wavelet/stdlib"`.
+Set `WVL_STDLIB` to the Wavelet kit’s `source/stdlib` directory. For the pinned local installation, use `export WVL_STDLIB="$PWD/node_modules/@goforgedev/wavelet/source/stdlib"`.
 
 [NaturalEarth](natural_earth.rs.wvl) reads the 1∶10 million land, lakes or river centerline layer. Set `archive` to a local Natural Earth ZIP. The first command reads the entire archive with Wavelet. If you already have the decoded file, set `layer` to its path and use the second command to check geometry alone.
 

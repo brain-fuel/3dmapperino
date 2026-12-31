@@ -48,6 +48,7 @@ import Session (
 
 export
     click,
+    layer,
     keyboard,
     change,
     moveBy,
@@ -58,7 +59,14 @@ export
 fn keyboard(code: Text) -> Event
 {
     Key(
-        Keys(false, false, get("editing") == 1, enabled("results"), enabled("options"), false),
+        Keys(
+            false,
+            false,
+            get("editing") == 1,
+            enabled("results"),
+            enabled("options"),
+            false
+        ),
         code
     )
 }
@@ -162,7 +170,7 @@ fn tool(id: Text, i: Int) -> Action
                         }
                         else
                         {
-                            Toggle(layer(id))
+                            Clear()
                         }
                     }
                 }
@@ -249,7 +257,15 @@ fn choose(id: Text, m: MapModel) -> Event
                 {
                     if starts(id, "pin-")
                     {
-                        Tap(center(m), 1, false, tail(id, 4), false, Nothing(), "")
+                        Tap(
+                            center(m),
+                            1,
+                            false,
+                            tail(id, 4),
+                            false,
+                            Nothing(),
+                            ""
+                        )
                     }
                     else
                     {
@@ -273,7 +289,8 @@ fn click(id: Text, m: MapModel, p: Pixel, g: Geometry, dragged: Bool) -> Event
     }
 }
 
-fn moveBy(m: MapModel, p: Pixel, dx: Float64, dy: Float64, z: Float64) -> Response
+fn moveBy(m: MapModel, p: Pixel, dx: Float64, dy: Float64, z: Float64) ->
+    Response
 {
     react(m, Gesture(p, dx, dy, z))
 }

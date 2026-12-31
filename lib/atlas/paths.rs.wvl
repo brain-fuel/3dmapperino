@@ -71,14 +71,16 @@ fn packOne(grid: F64Buffer, denom: Int, out: F64Buffer, i: Int) -> Unit
     triple(out, 3 * i, mul(c, cos(lon)), mul(c, sin(lon)), sin(lat))
 }
 // Split long rings to bound stack depth even without tail-call elimination.
-fn splitGrid(grid: F64Buffer, denom: Int, out: F64Buffer, lo: Int, hi: Int) -> Unit
+fn splitGrid(grid: F64Buffer, denom: Int, out: F64Buffer, lo: Int, hi: Int) ->
+    Unit
 {
     let mid = (lo + hi) / 2;
     let left = packSpan(grid, denom, out, lo, mid);
     packSpan(grid, denom, out, mid, hi)
 }
 
-fn packSpan(grid: F64Buffer, denom: Int, out: F64Buffer, lo: Int, hi: Int) -> Unit
+fn packSpan(grid: F64Buffer, denom: Int, out: F64Buffer, lo: Int, hi: Int) ->
+    Unit
 {
     if hi - lo == 1
     {
@@ -156,8 +158,14 @@ fn projected(
     let w = Frame_width(basis);
     let h = Frame_height(basis);
     let r = Frame_r(basis);
-    let px = add(div(w, f(2)), mul(r, sub(mul(Frame_a(basis), y), mul(Frame_b(basis), x))));
-    let py = sub(div(h, f(2)), mul(r, sub(mul(Frame_c(basis), z), mul(Frame_s(basis), k))));
+    let px = add(
+        div(w, f(2)),
+        mul(r, sub(mul(Frame_a(basis), y), mul(Frame_b(basis), x)))
+    );
+    let py = sub(
+        div(h, f(2)),
+        mul(r, sub(mul(Frame_c(basis), z), mul(Frame_s(basis), k)))
+    );
     if inside(px, w) && inside(py, h)
     {
         emit(out, count, row, px, py)
@@ -168,7 +176,8 @@ fn projected(
     }
 }
 
-fn visit(basis: Frame, xyz: F64Buffer, out: F64Buffer, count: Int, i: Int) -> Int
+fn visit(basis: Frame, xyz: F64Buffer, out: F64Buffer, count: Int, i: Int) ->
+    Int
 {
     let j = 3 * i;
     let x = f64Get(xyz, j);
@@ -185,7 +194,14 @@ fn visit(basis: Frame, xyz: F64Buffer, out: F64Buffer, count: Int, i: Int) -> In
     }
 }
 
-fn visitSpan(basis: Frame, xyz: F64Buffer, out: F64Buffer, count: Int, lo: Int, hi: Int) -> Int
+fn visitSpan(
+    basis: Frame,
+    xyz: F64Buffer,
+    out: F64Buffer,
+    count: Int,
+    lo: Int,
+    hi: Int
+) -> Int
 {
     let mid = (lo + hi) / 2;
     let seen = if lo == mid
@@ -228,8 +244,15 @@ fn visible(basis: Frame, xyz: F64Buffer, out: F64Buffer) -> Batch
 // Path triples are [0,x,y] for move, [1,x,y] for line and [2,0,0] for close.
 // Call once per multipart section, submitting commands to the same path.
 // An open way starts a new subpath after crossing the back hemisphere.
-fn draw(basis: Frame, out: F64Buffer, state: Stroke, x: Float64, y: Float64, z: Float64, k: Float64)
-    -> Stroke
+fn draw(
+    basis: Frame,
+    out: F64Buffer,
+    state: Stroke,
+    x: Float64,
+    y: Float64,
+    z: Float64,
+    k: Float64
+) -> Stroke
 {
     let r = Frame_r(basis);
     let px = add(
@@ -259,7 +282,14 @@ fn draw(basis: Frame, out: F64Buffer, state: Stroke, x: Float64, y: Float64, z: 
     )
 }
 
-fn vertex(basis: Frame, xyz: F64Buffer, out: F64Buffer, closed: Bool, state: Stroke, i: Int) -> Stroke
+fn vertex(
+    basis: Frame,
+    xyz: F64Buffer,
+    out: F64Buffer,
+    closed: Bool,
+    state: Stroke,
+    i: Int
+) -> Stroke
 {
     let j = 3 * i;
     let x = f64Get(xyz, j);

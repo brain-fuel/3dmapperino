@@ -1,0 +1,287 @@
+module PilotTerrain
+
+import ReadingPanes (
+    credit
+)
+import TerrainShader (
+    vertex,
+    fragment
+)
+import TerrainUniforms (
+    samplers,
+    Samplers,
+    Bindings,
+    uniforms
+)
+import AtlasTiles (
+    Request,
+    filename
+)
+import DOMEvents (
+    onContextLoss,
+    onContextRestore
+)
+import DOM (
+    exists,
+    Element,
+    find,
+    append,
+    create,
+    setAttr,
+    setStyle,
+    getInt,
+    setInt,
+    on,
+    subscribed
+)
+import Browser (
+    f,
+    Float64,
+    u8New,
+    roundInt
+)
+import UI (
+    decimal
+)
+import WebGL2 (
+    Context,
+    Program,
+    Texture,
+    Primitive,
+    context,
+    ready,
+    pipeline,
+    activate,
+    texture,
+    integer,
+    float1,
+    float2,
+    float4,
+    draw,
+    viewport,
+    uploadRGBA,
+    uploadImage
+)
+import AtlasGeo (
+    Frame
+)
+
+export
+    startTerrain,
+    paintTerrain,
+    restoreTerrain,
+    acceptImage
+
+fn surface() -> Element
+{
+    find("earth")
+}
+
+fn gpu() -> Context
+{
+    Context(getInt(surface(), "data-device", 0))
+}
+
+fn shader() -> Program
+{
+    Program(Context_id(gpu()), getInt(surface(), "data-program", 0))
+}
+
+fn key(i: Int) -> Text
+{
+    text_concat("data-sampler", decimal(i))
+}
+
+fn status(i: Int) -> Text
+{
+    text_concat("data-ready", decimal(i))
+}
+
+fn sampler(i: Int) -> Texture
+{
+    Texture(Context_id(gpu()), getInt(surface(), key(i), 0), i)
+}
+
+fn tile(i: Int, q: Int) -> Text
+{
+    text_concat(
+        if q == 1
+        {
+            "detail-tile"
+        }
+        else
+        {
+            "tile"
+        },
+        decimal(i)
+    )
+}
+
+// A late preview must never replace a higher resolution texture.
+fn transfer(id: Text, i: Int, quality: Int) -> Bool
+{
+    let name = status(i);
+    getInt(surface(), name, 0) >= quality + 1
+        || (
+        ready(gpu()) && uploadImage(sampler(i), id, true)
+            && setInt(surface(), name, quality + 1)
+    )
+}
+
+fn request(i: Int, q: Int) -> Bool
+{
+    let id = tile(i, q);
+    let old = find(id);
+    if exists(old)
+    {
+        getInt(old, "data-loaded", 0) == 0 || transfer(id, i, q)
+    }
+    else
+    {
+        addImage(id, i, q)
+    }
+}
+
+fn addImage(id: Text, i: Int, q: Int) -> Bool
+{
+    let image = create("img");
+    let attrs = setAttr(image, "id", id) && setInt(image, "data-slot", i)
+        && setInt(image, "data-quality", q)
+        && setStyle(image, "display", "none");
+    let watch = on(image, "load");
+    let fail = on(image, "error");
+    attrs && subscribed(watch) && subscribed(fail) && append(find("app"), image)
+        && setAttr(image, "src", filename(Request(i, q)))
+}
+
+fn acceptImage(id: Text, loaded: Bool) -> Bool
+{
+    let image = find(id);
+    let i = getInt(image, "data-slot", -1);
+    let q = getInt(image, "data-quality", -1);
+    let ok = i >= 0 && i < 6 && q >= 0;
+    let show = ok && loaded && setInt(image, "data-loaded", 1)
+        && transfer(id, i, q);
+    let refine = ok && q == 0 && request(i, 1);
+    show || refine
+}
+
+fn resume(i: Int) -> Bool
+{
+    let fine = find(tile(i, 1));
+    if i >= 4
+    {
+        request(i, 2)
+    }
+    else
+    {
+        if exists(fine) && getInt(fine, "data-loaded", 0) == 1
+        {
+            transfer(tile(i, 1), i, 1)
+        }
+        else
+        {
+            request(i, 0)
+        }
+    }
+}
+
+fn allocate(i: Int) -> Bool
+{
+    let t = texture(gpu(), i, i == 0);
+    let store = setInt(surface(), key(i), Texture_key(t))
+        && uploadRGBA(t, 1, 1, u8New(4), false);
+    let fetch = setInt(surface(), status(i), 0) && resume(i);
+    store && fetch && integer(shader(), Samplers_get(samplers(), i), i)
+        && (i == 5 || allocate(i + 1))
+}
+
+fn setup(c: Context, p: Program) -> Bool
+{
+    setInt(surface(), "data-device", Context_id(c))
+        && setInt(surface(), "data-program", Program_key(p)) && activate(p)
+        && allocate(0)
+}
+
+fn install(c: Context) -> Bool
+{
+    ready(c) && setup(c, pipeline(c, vertex(), fragment()))
+}
+
+fn startTerrain() -> Bool
+{
+    let terms = credit(
+        find("reader"),
+        "/credits.txt",
+        "Geography · CC BY-SA 4.0"
+    ) && credit(find("reader"), "/terrain-credits.txt", "Terrain credits");
+    let active = install(context("earth", false, false));
+    active && subscribed(onContextLoss(surface()))
+        && subscribed(onContextRestore(surface()))
+}
+
+fn restoreTerrain() -> Bool
+{
+    install(gpu())
+}
+
+fn available(i: Int) -> Float64
+{
+    f(
+        if getInt(surface(), status(i), 0) > 0
+        {
+            1
+        }
+        else
+        {
+            0
+        }
+    )
+}
+
+fn dimension(key: Text, n: Int) -> Bool
+{
+    getInt(surface(), key, 0) == n || setInt(surface(), key, n)
+}
+
+fn paintTerrain(b: Frame, shading: Bool, lines: Bool) -> Bool
+{
+    let c = gpu();
+    let p = shader();
+    let w = roundInt(Frame_width(b));
+    let h = roundInt(Frame_height(b));
+    let u = uniforms(
+        b,
+        w,
+        lines,
+        getInt(surface(), status(4), 0) > 0,
+        getInt(surface(), status(5), 0) > 0
+    );
+    Context_id(c) > 0 && dimension("width", w) && dimension("height", h)
+        && viewport(c, 0, 0, w, h) && activate(p)
+        && float2(p, "size", f(w), f(h)) && float1(p, "r", Bindings_radius(u))
+        && float1(p, "lon", Bindings_longitude(u))
+        && float1(p, "c", Bindings_cosine(u))
+        && float1(p, "s", Bindings_sine(u)) && float1(
+        p,
+        "shading",
+        f(
+            if shading
+            {
+                1
+            }
+            else
+            {
+                0
+            }
+        )
+    ) && float2(p, "contour", Bindings_hills(u), Bindings_detail(u))
+        && float4(
+        p,
+        "activeMap",
+        available(0),
+        available(1),
+        available(2),
+        available(3)
+    ) && draw(c, Triangles(), 0, 3, 1)
+}

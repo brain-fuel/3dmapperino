@@ -1,0 +1,220 @@
+module AtlasVectors
+
+import Browser (
+    Float64,
+    f,
+    div,
+    lt
+)
+import AtlasViewport (
+    vertex
+)
+import AtlasGeo (
+    Frame,
+    Pixel
+)
+import Assets (
+    Request,
+    cellInt
+)
+import DOM (
+    Element,
+    Canvas,
+    setInt,
+    getInt,
+    save,
+    translate,
+    scale
+)
+import CanvasPaths (
+    Path,
+    createPath,
+    releasePath,
+    move,
+    line
+)
+import UI (
+    decimal
+)
+
+export
+    Vectors,
+    pathFor,
+    applyBasis,
+    density
+
+// Multipart vectors live in a caller-supplied table. Each chunk is
+// [beginsPart, count, x0, y0, ...] in Mercator microdegrees. The cache
+// belongs to a single canvas and layer. No knowledge of dated data,
+// feature type or selection rules is required.
+struct Vectors
+{
+    owner: Element,
+    namespace: Text,
+    data: Request,
+    lens: Frame,
+    spherical: Bool,
+    x: Int,
+    y: Int,
+    scale: Float64
+}
+
+fn sample(v: Vectors, i: Int, j: Int) -> Int
+{
+    cellInt(Vectors_data(v), i, j, 0)
+}
+
+fn point(v: Vectors, x: Int, y: Int) -> Pixel
+{
+    if Vectors_spherical(v)
+    {
+        vertex(Vectors_lens(v), x, y)
+    }
+    else
+    {
+        Pixel(f(x), f(y))
+    }
+}
+
+fn trace(v: Vectors, path: Path, i: Int, j: Int, end: Int, first: Bool) -> Bool
+{
+    if j >= end
+    {
+        true
+    }
+    else
+    {
+        draw(
+            v,
+            path,
+            i,
+            j,
+            end,
+            first,
+            point(v, sample(v, i, j), sample(v, i, j + 1))
+        )
+    }
+}
+
+fn draw(v: Vectors, path: Path, i: Int, j: Int, end: Int, first: Bool, p: Pixel)
+    -> Bool
+{
+    let hidden = Vectors_spherical(v) && lt(Pixel_x(p), f(-1));
+    let ok = hidden || (
+        if first
+        {
+            move(path, Pixel_x(p), Pixel_y(p))
+        }
+        else
+        {
+            line(path, Pixel_x(p), Pixel_y(p))
+        }
+    );
+    ok && trace(v, path, i, j + 2, end, hidden)
+}
+
+// A row boundary need not be a path boundary. Never draw a line to a
+// sentinel on the far side of a globe, even across chunk boundaries.
+fn starts(v: Vectors, i: Int) -> Bool
+{
+    i == 0 || sample(v, i, 0) == 1
+        || (Vectors_spherical(v) && behind(v, i - 1, 2 * sample(v, i - 1, 1)))
+}
+
+fn behind(v: Vectors, i: Int, j: Int) -> Bool
+{
+    j < 2 || lt(Pixel_x(point(v, sample(v, i, j), sample(v, i, j + 1))), f(-1))
+}
+
+fn geometry(v: Vectors, path: Path, i: Int, n: Int) -> Bool
+{
+    if n <= 0
+    {
+        true
+    }
+    else
+    {
+        if n == 1
+        {
+            trace(v, path, i, 2, sample(v, i, 1) * 2 + 2, starts(v, i))
+        }
+        else
+        {
+            geometry(v, path, i, n / 2)
+                && geometry(v, path, i + n / 2, n - n / 2)
+        }
+    }
+}
+
+fn fresh(v: Vectors, i: Int, n: Int, id: Text, prior: Int) -> Path
+{
+    let path = createPath();
+    let ok = geometry(v, path, i, n);
+    let e = Vectors_owner(v);
+    let drop = prior < 0 || releasePath(Path(prior));
+    let stored = ok && setInt(e, id, Path_handle(path))
+        && setInt(e, text_concat(id, "-x"), Vectors_x(v))
+        && setInt(e, text_concat(id, "-y"), Vectors_y(v))
+        && setInt(
+        e,
+        text_concat(id, "-gen"),
+        Request_generation(Vectors_data(v))
+    ) && setInt(e, text_concat(id, "-parts"), n);
+    path
+}
+
+fn pathFor(v: Vectors, i: Int, n: Int) -> Path
+{
+    let e = Vectors_owner(v);
+    let mode = if Vectors_spherical(v)
+    {
+        "sphere-"
+    }
+    else
+    {
+        "plane-"
+    };
+    let id = text_concat(Vectors_namespace(v), text_concat(mode, decimal(i)));
+    let old = getInt(e, id, -1);
+    let matchCenter = !Vectors_spherical(v)
+        || (
+        getInt(e, text_concat(id, "-x"), 0) == Vectors_x(v)
+            && getInt(e, text_concat(id, "-y"), 0) == Vectors_y(v)
+    );
+    if old >= 0 && matchCenter
+        && getInt(e, text_concat(id, "-gen"), -1) == Request_generation(
+        Vectors_data(v)
+    ) && getInt(e, text_concat(id, "-parts"), -1) == n
+    {
+        Path(old)
+    }
+    else
+    {
+        fresh(v, i, n, id, old)
+    }
+}
+
+fn density(v: Vectors) -> Float64
+{
+    if Vectors_spherical(v)
+    {
+        Frame_r(Vectors_lens(v))
+    }
+    else
+    {
+        Vectors_scale(v)
+    }
+}
+
+fn applyBasis(c: Canvas, v: Vectors) -> Bool
+{
+    let k = density(v);
+    let b = Vectors_lens(v);
+    save(c)
+        && translate(c, div(Frame_width(b), f(2)), div(Frame_height(b), f(2)))
+        && scale(c, k, k)
+        && (
+        Vectors_spherical(v)
+            || translate(c, f(0 - Vectors_x(v)), f(0 - Vectors_y(v)))
+    )
+}

@@ -184,8 +184,9 @@ fn place(
         Labels_items(a)
     );
     let tail = Labels_tail(a);
-    if Integer_error(y) != "" || Integer_error(x) != "" || Integer_error(tier) != ""
-        || Integer_error(n) != "" || !isEnd(tail) || !isEnd(next(tail))
+    if Integer_error(y) != "" || Integer_error(x) != ""
+        || Integer_error(tier) != "" || Integer_error(n) != "" || !isEnd(tail)
+        || !isEnd(next(tail))
     {
         bad(tail)
     }
@@ -248,16 +249,19 @@ fn places(b: Bytes, major: Bool) -> Bool
 {
     let first = start(b);
     let s = rows(Stats(next(first), 0, 0, 0, 0, 0), 1038);
-    let completeRows = isArray(first) && isEnd(Stats_pos(s)) && done(next(Stats_pos(s)));
+    let completeRows = isArray(first) && isEnd(Stats_pos(s))
+        && done(next(Stats_pos(s)));
     completeRows && if major
     {
-        Stats_places(s) == 45 && Stats_aliases(s) == 2 && Stats_mentions(s) == 2104
-            && Stats_idLength(s) == 322 && Stats_aliasLength(s) == 16
+        Stats_places(s) == 45 && Stats_aliases(s) == 2
+            && Stats_mentions(s) == 2104 && Stats_idLength(s) == 322
+            && Stats_aliasLength(s) == 16
     }
     else
     {
-        Stats_places(s) == 1037 && Stats_aliases(s) == 22 && Stats_mentions(s) == 4911
-            && Stats_idLength(s) == 8588 && Stats_aliasLength(s) == 272
+        Stats_places(s) == 1037 && Stats_aliases(s) == 22
+            && Stats_mentions(s) == 4911 && Stats_idLength(s) == 8588
+            && Stats_aliasLength(s) == 272
     }
 }
 
@@ -326,7 +330,12 @@ fn appendPart(name: Text, s: Parts, c: Coords) -> Parts
     {
         parts(
             name,
-            Parts(next(Coords_pos(c)), k + 1, Parts_via(s) + via, Parts_points(s) + Coords_count(c))
+            Parts(
+                next(Coords_pos(c)),
+                k + 1,
+                Parts_via(s) + via,
+                Parts_points(s) + Coords_count(c)
+            )
         )
     }
 }
@@ -337,7 +346,8 @@ fn verifyRoute(routes: Stream, name: Text, total: Int, via: Int, n: Int) -> Bool
     let lines = field(route, "parts");
     let result = parts(name, Parts(next(lines), 0, 0, 0));
     isArray(lines) && isEnd(Parts_pos(result)) && Parts_count(result) == total
-        && Parts_via(result) == via && Parts_points(result) == n && isEnd(field(route, "follows"))
+        && Parts_via(result) == via && Parts_points(result) == n
+        && isEnd(field(route, "follows"))
 }
 
 fn roads(b: Bytes) -> Bool
@@ -346,7 +356,8 @@ fn roads(b: Bytes) -> Bool
     let routes = field(doc, "routes");
     let stop = field(doc, "stop");
     let year = integer(field(stop, "year"));
-    done(complete(doc)) && Integer_error(year) == "" && Integer_value(year) == 30
+    done(complete(doc)) && Integer_error(year) == ""
+        && Integer_value(year) == 30
         && textValue(field(stop, "node")) == "Event:rob_galilee_arrival"
         && verifyRoute(routes, "International road", 12, 6, 337)
         && verifyRoute(routes, "Regional road", 21, 0, 375)
@@ -417,7 +428,8 @@ fn exact(source: Text, places: Int, wanted: Int) -> Bool
 {
     let s = start(utf8(source));
     let result = scaled(s, places);
-    done(complete(s)) && Integer_error(result) == "" && Integer_value(result) == wanted
+    done(complete(s)) && Integer_error(result) == ""
+        && Integer_value(result) == wanted
 }
 
 fn rejected(source: Text) -> Bool
@@ -432,27 +444,36 @@ fn invalid(source: Text) -> Bool
 
 fn numbers() -> Bool
 {
-    exact("31.776679", 6, 31776679) && exact("-1.234e3", 0, -1234) && exact("1.2e-2", 3, 12)
-        && exact("1200000000000000000000000000e-26", 0, 12) && exact("-0.00", 0, 0)
+    exact("31.776679", 6, 31776679) && exact("-1.234e3", 0, -1234)
+        && exact("1.2e-2", 3, 12)
+        && exact("1200000000000000000000000000e-26", 0, 12)
+        && exact("-0.00", 0, 0)
         && exact("9223372036854775807", 0, 9223372036854775807)
-        && exact("-9223372036854775808", 0, -9223372036854775807 - 1) && invalid("1.2")
-        && invalid("9223372036854775808") && invalid("-9223372036854775809")
-        && invalid("1e9999999999999999999999") && invalid("1e-9999999999999999999999")
-        && rejected("01") && rejected("5.") && rejected("+1") && rejected("1e+") && invalid("true")
+        && exact("-9223372036854775808", 0, -9223372036854775807 - 1)
+        && invalid("1.2") && invalid("9223372036854775808")
+        && invalid("-9223372036854775809")
+        && invalid("1e9999999999999999999999")
+        && invalid("1e-9999999999999999999999") && rejected("01")
+        && rejected("5.") && rejected("+1") && rejected("1e+")
+        && invalid("true")
 }
 
 fn strings() -> Bool
 {
     let doc = start(
-        utf8("{\"id\": [true, {}, 4],\"item\": null,\"title\": \"\\uD83D\\uDC22é\\n\"}")
+        utf8(
+            "{\"id\": [true, {}, 4],\"item\": null,\"title\":\
+| \"\\uD83D\\uDC22é\\n\"}"
+        )
     );
     let bad = complete(start(utf8("[\r\n  \"🐢\",?]")));
-    done(skip(doc)) && isObject(doc) && isKey(next(doc)) && textValue(field(doc, "title")) == "🐢é\n"
-        && isNull(field(doc, "item")) && isEnd(field(doc, "omitted")) && failed(bad)
-        && row(bad) == 2 && column(bad) == 7 && offset(bad) == 12 && rejected("[1,]")
-        && rejected("{}{}") && rejected("{\"a\" 2}") && rejected("\"\\uD800\"")
-        && rejected("\"\\uDEEF\"") && rejected("\"x\n\"")
-        && failed(complete(start(b"\"\xee\x80\"")))
+    done(skip(doc)) && isObject(doc) && isKey(next(doc))
+        && textValue(field(doc, "title")) == "🐢é\n"
+        && isNull(field(doc, "item")) && isEnd(field(doc, "omitted"))
+        && failed(bad) && row(bad) == 2 && column(bad) == 7 && offset(bad) == 12
+        && rejected("[1,]") && rejected("{}{}") && rejected("{\"a\" 2}")
+        && rejected("\"\\uD800\"") && rejected("\"\\uDEEF\"")
+        && rejected("\"x\n\"") && failed(complete(start(b"\"\xee\x80\"")))
 }
 
 fn binary() -> Bool
@@ -464,8 +485,9 @@ fn binary() -> Bool
         && Word_value(u16le(v, 0)) == 513 && Word_value(i16le(w, 1)) == -1
         && Word_value(u32le(v, 0)) == 67305985 && Word_value(i32le(w, 0)) == -1
         && Word_error(i32le(w, 1)) != "" && Word_error(u16le(v, -1)) != ""
-        && Word_value(i64le(v, 0)) == -4227661311 && Wide_high(u64le(v, 0)) == 4294967295
-        && ascii(c) == 97 && ascii(advance(c)) == -2 && scalar(advance(c)) == 128034
+        && Word_value(i64le(v, 0)) == -4227661311
+        && Wide_high(u64le(v, 0)) == 4294967295 && ascii(c) == 97
+        && ascii(advance(c)) == -2 && scalar(advance(c)) == 128034
 }
 
 fn main() -> Int

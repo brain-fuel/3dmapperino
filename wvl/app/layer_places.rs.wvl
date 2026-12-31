@@ -1,0 +1,66 @@
+module LayerPlaces
+
+import AtlasFeatures (
+    Features,
+    Feature,
+    Point,
+    Edges
+)
+import AtlasGazetteer (
+    Entry,
+    Entries
+)
+import GazetteerAsset (
+    preview
+)
+import AtlasSearch (
+    siteOrdinal
+)
+
+export
+    placeFeatures,
+    studies
+
+fn point(e: Entry) -> Feature
+{
+    Feature(
+        Entry_name(e),
+        Point(Entry_longitudeMicro(e), Entry_latitudeMicro(e)),
+        6300000000,
+        Edges_empty()
+    )
+}
+
+fn add(a: Entries, sites: Bool, i: Int, out: Features) -> Features
+{
+    if i == Entries_len(a)
+    {
+        out
+    }
+    else
+    {
+        add(
+            a,
+            sites,
+            i + 1,
+            if !sites || siteOrdinal(Entry_id(Entries_get(a, i))) >= 0
+            {
+                Features_push(out, point(Entries_get(a, i)))
+            }
+            else
+            {
+                out
+            }
+        )
+    }
+}
+
+fn placeFeatures(date: Int) -> Features
+{
+    add(preview(), false, 0, Features_empty())
+}
+
+fn studies(date: Int) -> Features
+{
+    add(preview(), true, 0, Features_empty())
+}

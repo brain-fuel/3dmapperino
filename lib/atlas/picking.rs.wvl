@@ -1,0 +1,258 @@
+module AtlasPicking
+
+import AtlasFeatures (
+    Point,
+    Edge,
+    Edges,
+    Feature,
+    Features,
+    Scene,
+    activate,
+    advance,
+    drawn,
+    items,
+    show
+)
+import AtlasGeo (
+    Frame,
+    Pixel,
+    Projection,
+    clamp,
+    micro,
+    project
+)
+import AtlasLayers (
+    Entry,
+    at,
+    contains,
+    enabled,
+    size
+)
+import Browser (
+    Float64,
+    f,
+    add,
+    sub,
+    mul,
+    div,
+    lt,
+    le
+)
+
+export
+    Hit,
+    hit,
+    selectHit,
+    toggleLayer
+
+// An index belongs to the snapshot that was picked.
+struct Hit
+{
+    id: Text,
+    index: Int
+}
+
+fn miss() -> Hit
+{
+    Hit("", -1)
+}
+
+fn pixel(b: Frame, p: Point) -> Projection
+{
+    project(b, micro(Point_longitudeMicro(p), Point_latitudeMicro(p)))
+}
+
+fn squared(x: Float64, y: Float64) -> Float64
+{
+    add(mul(x, x), mul(y, y))
+}
+
+fn center(q: Pixel, projected: Projection) -> Bool
+{
+    cases(
+        projected,
+        Hidden(), false,
+        Shown(p), le(
+            squared(sub(Pixel_x(q), Pixel_x(p)), sub(Pixel_y(q), Pixel_y(p))),
+            f(10 * 10)
+        )
+    )
+}
+
+// Distances use the frame's CSS pixels, independent of zoom and device scale.
+fn segment(q: Pixel, a: Pixel, b: Pixel) -> Bool
+{
+    let x = sub(Pixel_x(q), Pixel_x(a));
+    let y = sub(Pixel_y(q), Pixel_y(a));
+    let dx = sub(Pixel_x(b), Pixel_x(a));
+    let dy = sub(Pixel_y(b), Pixel_y(a));
+    let length2 = squared(dx, dy);
+    let t = if lt(f(0), length2)
+    {
+        clamp(div(add(mul(x, dx), mul(y, dy)), length2), f(0), f(1))
+    }
+    else
+    {
+        f(0)
+    };
+    le(squared(sub(x, mul(t, dx)), sub(y, mul(t, dy))), f(7 * 7))
+}
+
+// LayerInk draws a segment only when both endpoints project to the front.
+fn edge(b: Frame, q: Pixel, e: Edge) -> Bool
+{
+    cases(
+        pixel(b, Edge_start(e)),
+        Hidden(), false,
+        Shown(a), cases(
+            pixel(b, Edge_finish(e)),
+            Hidden(), false,
+            Shown(z), segment(q, a, z)
+        )
+    )
+}
+
+fn touches(b: Frame, q: Pixel, es: Edges, lo: Int, hi: Int) -> Bool
+{
+    let mid = (lo + hi) / 2;
+    lo < hi && if lo == mid
+    {
+        edge(b, q, Edges_get(es, lo))
+    }
+    else
+    {
+        touches(b, q, es, mid, hi) || touches(b, q, es, lo, mid)
+    }
+}
+
+fn matches(b: Frame, q: Pixel, feature: Feature) -> Bool
+{
+    let es = Feature_edges(feature);
+    center(q, pixel(b, Feature_center(feature)))
+        || touches(b, q, es, 0, Edges_len(es))
+}
+
+// Visit the last painted half first and bound stack depth for long surveys.
+fn search(b: Frame, q: Pixel, fs: Features, lo: Int, hi: Int) -> Int
+{
+    let mid = (lo + hi) / 2;
+    let top = if mid > lo
+    {
+        search(b, q, fs, mid, hi)
+    }
+    else
+    {
+        if lo < hi && matches(b, q, Features_get(fs, lo))
+        {
+            lo
+        }
+        else
+        {
+            -1
+        }
+    };
+    if mid > lo && top < 0
+    {
+        search(b, q, fs, lo, mid)
+    }
+    else
+    {
+        top
+    }
+}
+
+fn inLayer(b: Frame, q: Pixel, id: Text, fs: Features) -> Hit
+{
+    let index = search(b, q, fs, 0, Features_len(fs));
+    if index >= 0
+    {
+        Hit(id, index)
+    }
+    else
+    {
+        miss()
+    }
+}
+
+fn layer(s: Scene, b: Frame, q: Pixel, i: Int) -> Hit
+{
+    let id = Entry_id(at(Scene_catalog(s), i));
+    if drawn(s, id)
+    {
+        inLayer(b, q, id, items(s, id))
+    }
+    else
+    {
+        miss()
+    }
+}
+
+fn visit(s: Scene, b: Frame, q: Pixel, lo: Int, hi: Int) -> Hit
+{
+    let mid = (lo + hi) / 2;
+    let top = if mid > lo
+    {
+        visit(s, b, q, mid, hi)
+    }
+    else
+    {
+        layer(s, b, q, lo)
+    };
+    if mid > lo && Hit_index(top) < 0
+    {
+        visit(s, b, q, lo, mid)
+    }
+    else
+    {
+        top
+    }
+}
+
+fn hit(s: Scene, b: Frame, x: Int, y: Int) -> Hit
+{
+    let n = size(Scene_catalog(s));
+    if n > 0 && x >= 0 && y >= 0 && lt(f(x), Frame_width(b))
+        && lt(f(y), Frame_height(b))
+    {
+        visit(s, b, Pixel(f(x), f(y)), 0, n)
+    }
+    else
+    {
+        miss()
+    }
+}
+
+fn selectHit(s: Scene, h: Hit) -> Scene
+{
+    let id = Hit_id(h);
+    let i = Hit_index(h);
+    if i >= 0 && drawn(s, id) && i < Features_len(items(s, id))
+    {
+        with_Scene_index(activate(s, id), i)
+    }
+    else
+    {
+        s
+    }
+}
+
+fn toggleLayer(s: Scene, id: Text) -> Scene
+{
+    let catalog = Scene_catalog(s);
+    let active = enabled(catalog, id);
+    if !contains(catalog, id)
+    {
+        s
+    }
+    else
+    {
+        if active
+        {
+            show(activate(s, id), id, false)
+        }
+        else
+        {
+            advance(show(activate(s, id), id, true), 1)
+        }
+    }
+}

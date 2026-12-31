@@ -66,7 +66,10 @@ struct Transition
 
 fn init(env: Environment) -> Transition
 {
-    Transition(Model(openMap(256, 256, -853, true, preview(), false), ""), none())
+    Transition(
+        Model(openMap(256, 256, -853, true, preview(), false), ""),
+        none()
+    )
 }
 
 fn update(m: Model, e: Event) -> Transition
@@ -85,8 +88,8 @@ fn update(m: Model, e: Event) -> Transition
 fn canvas(name: Text) -> Bool
 {
     let e = create("canvas");
-    setAttr(e, "id", name) && setInt(e, "width", 256) && setInt(e, "height", 256)
-        && append(find("app"), e)
+    setAttr(e, "id", name) && setInt(e, "width", 256)
+        && setInt(e, "height", 256) && append(find("app"), e)
 }
 
 // Read while the frame is still current. Check a grid of alpha samples
@@ -95,7 +98,9 @@ fn contains(pixels: U8Buffer, i: Int, opaque: Bool) -> Bool
 {
     let alpha = 4 * ((8 + 16 * (i / 16)) * 256 + 8 + 16 * (i % 16)) + 3;
     alpha < u8Len(pixels)
-        && ((u8Get(pixels, alpha) > 0) == opaque || contains(pixels, i + 1, opaque))
+        && (
+        (u8Get(pixels, alpha) > 0) == opaque || contains(pixels, i + 1, opaque)
+    )
 }
 
 fn silhouette(c: Context) -> Bool
@@ -122,7 +127,8 @@ fn textured(c: Context) -> Bool
 fn finish(m: Model) -> Bool
 {
     let c = Context(getInt(find("relief"), "data-device", 0));
-    let earth = loaded(Model_tile(m)) && drawRelief(Model_map(m)) && textured(c);
+    let earth = loaded(Model_tile(m)) && drawRelief(Model_map(m)) &&\
+| textured(c);
     let closed = dispose(c) && !ready(c);
     earth && closed && study(0) && study(1) && study(2)
         && setText(find("app"), "Browser bindings passed")
@@ -132,7 +138,8 @@ fn render(m: Model) -> Bool
 {
     if Model_tile(m) == ""
     {
-        canvas("relief") && canvas("model") && setupRelief() && drawRelief(Model_map(m))
+        canvas("relief") && canvas("model") && setupRelief()
+            && drawRelief(Model_map(m))
     }
     else
     {

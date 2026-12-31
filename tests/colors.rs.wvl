@@ -27,7 +27,10 @@ struct Report
 
 fn vertex(prev: Nodes, s: Text, r: Report) -> Report
 {
-    Report(Nodes_insert(Report_used(r), s), Report_valid(r) && !Nodes_has(prev, s))
+    Report(
+        Nodes_insert(Report_used(r), s),
+        Report_valid(r) && !Nodes_has(prev, s)
+    )
 }
 
 fn scan(prev: Nodes, s: Text, r: Report) -> Report
@@ -119,8 +122,10 @@ fn loops(a: Lines, i: Int) -> Bool
 
 fn coverage(a: Boundaries, i: Int) -> Bool
 {
-    i == Boundaries_len(a) || (
-        loops(Boundary_rings(Boundaries_get(a, i)), 0) && other(a, i, i + 1) && coverage(a, i + 1)
+    i == Boundaries_len(a)
+        || (
+        loops(Boundary_rings(Boundaries_get(a, i)), 0) && other(a, i, i + 1)
+            && coverage(a, i + 1)
     )
 }
 

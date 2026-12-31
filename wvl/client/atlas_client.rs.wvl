@@ -1,180 +1,550 @@
 module AtlasClient
-import Browser (Float64, f, add, mul, div, roundInt)
-import AtlasGeo (Pixel)
-import AtlasField (Pin, pin, projectPin, pick, separation, count)
-import AtlasBackdrop (background)
-import atlas (Site, site)
-import DOM (Element, Canvas, find, exists, create, append, setText, setAttr, setStyle, on, canvas, clear, stroke, fill, rect, begin, moveTo, lineTo, circle, fillText, measureText, width, height, setInt, getInt)
-export main, event
 
-fn cat(a: Text,b: Text) -> Text { text_concat(a,b) }
-fn number(n: Int) -> Text {
-    let digit = char_text(char_of(48+n%10));
-    if n<10 { digit } else { cat(number(n/10),digit) }
+import Browser (
+    Float64,
+    f,
+    add,
+    mul,
+    div,
+    roundInt
+)
+import AtlasGeo (
+    Pixel
+)
+import AtlasField (
+    Pin,
+    pin,
+    projectPin,
+    pick,
+    separation,
+    count
+)
+import AtlasBackdrop (
+    background
+)
+import atlas (
+    Site,
+    site
+)
+import DOM (
+    Element,
+    Canvas,
+    find,
+    exists,
+    create,
+    append,
+    setText,
+    setAttr,
+    setStyle,
+    on,
+    canvas,
+    clear,
+    stroke,
+    fill,
+    rect,
+    begin,
+    moveTo,
+    lineTo,
+    circle,
+    fillText,
+    measureText,
+    width,
+    height,
+    setInt,
+    getInt
+)
+
+export
+    main,
+    event
+
+fn cat(a: Text, b: Text) -> Text
+{
+    text_concat(a, b)
 }
-fn node(parent: Element,tag: Text,id: Text,label: Text) -> Element {
+
+fn number(n: Int) -> Text
+{
+    let digit = char_text(char_of(48 + n % 10));
+    if n < 10
+    {
+        digit
+    }
+    else
+    {
+        cat(number(n / 10), digit)
+    }
+}
+
+fn node(parent: Element, tag: Text, id: Text, label: Text) -> Element
+{
     let e = create(tag);
-    let named = setAttr(e,"id",id);
-    let text = setText(e,label);
-    let added = append(parent,e);
+    let named = setAttr(e, "id", id);
+    let text = setText(e, label);
+    let added = append(parent, e);
     e
 }
-fn button(parent: Element,id: Text,label: Text) -> Bool {
-    let e = node(parent,"button",id,label);
-    let click = on(e,"click");
-    setStyle(e,"background","#143d3d") && setStyle(e,"color","#fff9e9") &&
-    setStyle(e,"border","0") && setStyle(e,"padding","12px 15px") && setStyle(e,"border-radius","6px") &&
-    setStyle(e,"font","600 15px system-ui") && setStyle(e,"cursor","pointer")
+
+fn button(parent: Element, id: Text, label: Text) -> Bool
+{
+    let e = node(parent, "button", id, label);
+    let click = on(e, "click");
+    setStyle(e, "background", "#143d3d") && setStyle(e, "color", "#fff9e9")
+        && setStyle(e, "border", "0") && setStyle(e, "padding", "12px 15px")
+        && setStyle(e, "border-radius", "6px")
+        && setStyle(e, "font", "600 15px system-ui")
+        && setStyle(e, "cursor", "pointer")
 }
-fn link(parent: Element,id: Text,label: Text,url: Text) -> Bool {
-    let e = node(parent,"a",id,label);
-    setStyle(e,"color","#205e60") && setAttr(e,"href",url)
+
+fn link(parent: Element, id: Text, label: Text, url: Text) -> Bool
+{
+    let e = node(parent, "a", id, label);
+    setStyle(e, "color", "#205e60") && setAttr(e, "href", url)
 }
-fn layer(parent: Element,id: Text) -> Element {
-    let e = node(parent,"canvas",id,"");
-    let dimensions = setAttr(e,"width","950") && setAttr(e,"height","800");
-    let style = setStyle(e,"position","absolute") && setStyle(e,"inset","0") && setStyle(e,"width","100%") && setStyle(e,"height","100%");
+
+fn layer(parent: Element, id: Text) -> Element
+{
+    let e = node(parent, "canvas", id, "");
+    let dimensions = setAttr(e, "width", "950") && setAttr(e, "height", "800");
+    let style = setStyle(e, "position", "absolute") && setStyle(e, "inset", "0")
+        && setStyle(e, "width", "100%") && setStyle(e, "height", "100%");
     e
 }
-fn load(parent: Element) -> Bool {
-    let image = node(parent,"img","atlas-source","");
-    let listener = on(image,"load");
-    let failure = on(image,"error");
-    let hidden = setStyle(image,"display","none");
-    setAttr(image,"alt","") && setAttr(image,"src","maps/land.webp")
+
+fn load(parent: Element) -> Bool
+{
+    let image = node(parent, "img", "atlas-source", "");
+    let listener = on(image, "load");
+    let failure = on(image, "error");
+    let hidden = setStyle(image, "display", "none");
+    setAttr(image, "alt", "") && setAttr(image, "src", "maps/land.webp")
 }
-fn map(parent: Element) -> Bool {
-    let frame = node(parent,"div","atlas-frame","");
-    let layout = setStyle(frame,"position","relative") && setStyle(frame,"aspect-ratio","19 / 16") && setStyle(frame,"flex","1 1 520px");
-    let clip = setStyle(frame,"overflow","hidden") && setStyle(frame,"border-radius","12px") && setStyle(frame,"align-self","center");
-    let color = setStyle(frame,"background-color","#d3c6aa");
-    let image = setStyle(frame,"background-image","url(maps/land.webp)") && setStyle(frame,"background-size","277.777778% 277.777778%") && setStyle(frame,"background-position","50% 43.75%");
-    let terrain = layer(frame,"atlas-terrain");
-    let overlay = layer(frame,"atlas-pins");
-    let hook = on(overlay,"click");
-    let pointer = setStyle(overlay,"cursor","pointer");
-    let label = setAttr(overlay,"aria-label","Map of nine places. Choose any location with the controls beside the map.");
+
+fn map(parent: Element) -> Bool
+{
+    let frame = node(parent, "div", "atlas-frame", "");
+    let layout = setStyle(frame, "position", "relative")
+        && setStyle(frame, "aspect-ratio", "19 / 16")
+        && setStyle(frame, "flex", "1 1 520px");
+    let clip = setStyle(frame, "overflow", "hidden")
+        && setStyle(frame, "border-radius", "12px")
+        && setStyle(frame, "align-self", "center");
+    let color = setStyle(frame, "background-color", "#d3c6aa");
+    let image = setStyle(frame, "background-image", "url(maps/land.webp)")
+        && setStyle(frame, "background-size", "277.777778% 277.777778%")
+        && setStyle(frame, "background-position", "50% 43.75%");
+    let terrain = layer(frame, "atlas-terrain");
+    let overlay = layer(frame, "atlas-pins");
+    let hook = on(overlay, "click");
+    let pointer = setStyle(overlay, "cursor", "pointer");
+    let label = setAttr(
+        overlay,
+        "aria-label",
+        "Map of nine places. Choose any location with the controls beside the\
+| map."
+    );
     load(parent)
 }
-fn chooser(parent: Element,i: Int) -> Bool {
-    if i==count() { true } else { button(parent,cat("point-",number(i)),Pin_name(pin(i))) && chooser(parent,i+1) }
+
+fn chooser(parent: Element, i: Int) -> Bool
+{
+    if i == count()
+    {
+        true
+    }
+    else
+    {
+        button(parent, cat("point-", number(i)), Pin_name(pin(i)))
+            && chooser(parent, i + 1)
+    }
 }
-fn controls(parent: Element) -> Bool {
-    let group = node(parent,"div","atlas-choices","");
-    let layout = setStyle(group,"display","flex") && setStyle(group,"flex-wrap","wrap") && setStyle(group,"gap","6px");
-    chooser(group,0)
+
+fn controls(parent: Element) -> Bool
+{
+    let group = node(parent, "div", "atlas-choices", "");
+    let layout = setStyle(group, "display", "flex")
+        && setStyle(group, "flex-wrap", "wrap") && setStyle(group, "gap",\
+| "6px");
+    chooser(group, 0)
 }
-fn panel(parent: Element) -> Bool {
-    let box = node(parent,"section","atlas-card","");
-    let flex = setStyle(box,"flex","1 1 285px");
-    let info = node(box,"div","atlas-info","");
-    let live = setAttr(info,"aria-live","polite");
-    let summary = node(info,"div","atlas-measure","");
-    let accent = setStyle(summary,"color","#9b401f");
-    let title = node(info,"h2","atlas-title","");
-    let heading = setStyle(title,"font","bold 30px Georgia, serif") && setStyle(title,"margin","12px 0");
-    let citation = node(info,"div","atlas-cite","");
-    let note = node(info,"p","atlas-note","");
-    let hint = node(box,"p","atlas-hint","Select two places in turn to measure the distance between them.");
+
+fn panel(parent: Element) -> Bool
+{
+    let box = node(parent, "section", "atlas-card", "");
+    let flex = setStyle(box, "flex", "1 1 285px");
+    let info = node(box, "div", "atlas-info", "");
+    let live = setAttr(info, "aria-live", "polite");
+    let summary = node(info, "div", "atlas-measure", "");
+    let accent = setStyle(summary, "color", "#9b401f");
+    let title = node(info, "h2", "atlas-title", "");
+    let heading = setStyle(title, "font", "bold 30px Georgia, serif")
+        && setStyle(title, "margin", "12px 0");
+    let citation = node(info, "div", "atlas-cite", "");
+    let note = node(info, "p", "atlas-note", "");
+    let hint = node(
+        box,
+        "p",
+        "atlas-hint",
+        "Select two places in turn to measure the distance between them."
+    );
     controls(box)
 }
-fn credits(parent: Element) -> Bool {
-    let row = node(parent,"footer","atlas-credits","Approximate locations across periods. Modern relief. ");
-    let style = setStyle(row,"font-size","13px") && setStyle(row,"margin-top","18px");
-    let terrain = link(row,"atlas-elevation","Mapzen & Natural Earth","terrain-credits.txt");
-    let origin = link(row,"atlas-gazetteer"," · Places adapted from Donovan Smith’s atlas","https://github.com/donovansmith44/your-word-is-truth-interactive-atlas/blob/ec2e7cbaef8405cc35340eda6fccb56d82595e53/LICENSES.md");
-    link(row,"atlas-license"," · CC BY-SA 4.0","https://creativecommons.org/licenses/by-sa/4.0/")
+
+fn credits(parent: Element) -> Bool
+{
+    let row = node(
+        parent,
+        "footer",
+        "atlas-credits",
+        "Approximate locations across periods. Modern relief. "
+    );
+    let style = setStyle(row, "font-size", "13px")
+        && setStyle(row, "margin-top", "18px");
+    let terrain = link(
+        row,
+        "atlas-elevation",
+        "Mapzen & Natural Earth",
+        "terrain-credits.txt"
+    );
+    let origin = link(
+        row,
+        "atlas-gazetteer",
+        " · Places adapted from Donovan Smith’s atlas",
+        "https://github.com/donovansmith44/your-word-is-truth-interactive-atlas\
+|/blob/ec2e7cbaef8405cc35340eda6fccb56d82595e53/LICENSES.md"
+    );
+    link(
+        row,
+        "atlas-license",
+        " · CC BY-SA 4.0",
+        "https://creativecommons.org/licenses/by-sa/4.0/"
+    )
 }
-fn layout(root: Element) -> Bool {
-    let reset = setText(root,"");
-    let theme = setStyle(root,"color","#173f3d") && setStyle(root,"background","#faf6ec") && setStyle(root,"font","16px/1.5 system-ui");
-    let padding = setStyle(root,"padding","clamp(14px, 3vw, 42px)") && setStyle(root,"max-width","1190px") && setStyle(root,"margin","auto");
-    let title = node(root,"h1","atlas-header","A field atlas of the Levant");
-    let font = setStyle(title,"font","bold clamp(28px, 4vw, 46px) Georgia, serif") && setStyle(title,"margin","0 0 20px");
-    let body = node(root,"div","atlas-body","");
-    let notice = node(root,"div","atlas-warning","");
-    let announce = setAttr(notice,"role","status");
-    let columns = setStyle(body,"display","flex") && setStyle(body,"flex-wrap","wrap") && setStyle(body,"gap","24px");
+
+fn layout(root: Element) -> Bool
+{
+    let reset = setText(root, "");
+    let theme = setStyle(root, "color", "#173f3d")
+        && setStyle(root, "background", "#faf6ec")
+        && setStyle(root, "font", "16px/1.5 system-ui");
+    let padding = setStyle(root, "padding", "clamp(14px, 3vw, 42px)")
+        && setStyle(root, "max-width", "1190px")
+        && setStyle(root, "margin", "auto");
+    let title = node(root, "h1", "atlas-header", "A field atlas of the Levant");
+    let font = setStyle(
+        title,
+        "font",
+        "bold clamp(28px, 4vw, 46px) Georgia, serif"
+    ) && setStyle(title, "margin", "0 0 20px");
+    let body = node(root, "div", "atlas-body", "");
+    let notice = node(root, "div", "atlas-warning", "");
+    let announce = setAttr(notice, "role", "status");
+    let columns = setStyle(body, "display", "flex")
+        && setStyle(body, "flex-wrap", "wrap") && setStyle(body, "gap", "24px");
     let layers = map(body);
     let sidebar = panel(body);
     credits(root)
 }
-fn badge(c: Canvas,i: Int,active: Bool) -> Bool {
+
+fn badge(c: Canvas, i: Int, active: Bool) -> Bool
+{
     let p = projectPin(i);
     let x = Pixel_x(p);
     let y = Pixel_y(p);
     let label = Pin_name(pin(i));
     let font = "bold 29px Georgia, serif";
-    let span = 21+roundInt(measureText(c,label,font));
-    let left = add(x,f(if Pin_west(pin(i)) { -span-17 } else { 17 }));
-    let ink = if active { "#9b401f" } else { "#143d3d" };
+    let span = 21 + roundInt(measureText(c, label, font));
+    let left = add(
+        x,
+        f(
+            if Pin_west(pin(i))
+            {
+                -span - 17
+            }
+            else
+            {
+                17
+            }
+        )
+    );
+    let ink = if active
+    {
+        "#9b401f"
+    }
+    else
+    {
+        "#143d3d"
+    };
     let paper = "#fff9e9";
-    let box = begin(c) && rect(c,left,add(y,f(-22)),f(span),f(44)) && fill(c,if active { ink } else { paper });
-    let text = fillText(c,label,add(left,f(10)),add(y,f(10)),font,if active { paper } else { ink });
-    begin(c) && circle(c,x,y,f(if active { 13 } else { 9 })) && fill(c,ink) && stroke(c,paper,f(4))
+    let box = begin(c) && rect(c, left, add(y, f(-22)), f(span), f(44))
+        && fill(
+        c,
+        if active
+        {
+            ink
+        }
+        else
+        {
+            paper
+        }
+    );
+    let text = fillText(
+        c,
+        label,
+        add(left, f(10)),
+        add(y, f(10)),
+        font,
+        if active
+        {
+            paper
+        }
+        else
+        {
+            ink
+        }
+    );
+    begin(c) && circle(
+        c,
+        x,
+        y,
+        f(
+            if active
+            {
+                13
+            }
+            else
+            {
+                9
+            }
+        )
+    ) && fill(c, ink) && stroke(c, paper, f(4))
 }
-fn pins(c: Canvas,i: Int,selected: Int) -> Bool {
-    if i==count() { true } else { decorate(c,i,selected) }
+
+fn pins(c: Canvas, i: Int, selected: Int) -> Bool
+{
+    if i == count()
+    {
+        true
+    }
+    else
+    {
+        decorate(c, i, selected)
+    }
 }
-fn decorate(c: Canvas,i: Int,selected: Int) -> Bool {
-    let active = i==selected;
-    let b = find(cat("point-",number(i)));
-    let state = setAttr(b,"aria-pressed",if active { "true" } else { "false" });
-    let color = setStyle(b,"background",if active { "#9b401f" } else { "#143d3d" });
-    badge(c,i,active) && pins(c,i+1,selected)
+
+fn decorate(c: Canvas, i: Int, selected: Int) -> Bool
+{
+    let active = i == selected;
+    let b = find(cat("point-", number(i)));
+    let state = setAttr(
+        b,
+        "aria-pressed",
+        if active
+        {
+            "true"
+        }
+        else
+        {
+            "false"
+        }
+    );
+    let color = setStyle(
+        b,
+        "background",
+        if active
+        {
+            "#9b401f"
+        }
+        else
+        {
+            "#143d3d"
+        }
+    );
+    badge(c, i, active) && pins(c, i + 1, selected)
 }
-fn segment(c: Canvas,a: Pixel,b: Pixel) -> Bool {
-    begin(c) && moveTo(c,Pixel_x(a),Pixel_y(a)) && lineTo(c,Pixel_x(b),Pixel_y(b)) &&
-    stroke(c,"#fff9e9",f(8)) && stroke(c,"#9b401f",f(4))
+
+fn segment(c: Canvas, a: Pixel, b: Pixel) -> Bool
+{
+    begin(c) && moveTo(c, Pixel_x(a), Pixel_y(a))
+        && lineTo(c, Pixel_x(b), Pixel_y(b)) && stroke(c, "#fff9e9", f(8))
+        && stroke(c, "#9b401f", f(4))
 }
 // At 32 degrees north the map spans 226.75 km across 950 pixels.
-fn scale(c: Canvas) -> Bool {
+fn scale(c: Canvas) -> Bool
+{
     let ink = "#fff9e9";
-    begin(c) && moveTo(c,f(40),f(80)) && lineTo(c,f(40),f(92)) &&
-    lineTo(c,f(124),f(92)) && lineTo(c,f(124),f(80)) && stroke(c,ink,f(4)) &&
-    fillText(c,"20 km",f(40),f(65),"bold 27px Georgia, serif",ink)
+    begin(c) && moveTo(c, f(40), f(80)) && lineTo(c, f(40), f(92))
+        && lineTo(c, f(124), f(92)) && lineTo(c, f(124), f(80))
+        && stroke(c, ink, f(4))
+        && fillText(c, "20 km", f(40), f(65), "bold 27px Georgia, serif", ink)
 }
-fn measurement(a: Int,b: Int) -> Text {
-    let label = cat(Pin_name(pin(a)),cat(" → ",Pin_name(pin(b))));
-    if a==b { Pin_name(pin(b)) }
-    else { cat(label,cat(" · ",cat(number(separation(a,b))," km"))) }
+
+fn measurement(a: Int, b: Int) -> Text
+{
+    let label = cat(Pin_name(pin(a)), cat(" → ", Pin_name(pin(b))));
+    if a == b
+    {
+        Pin_name(pin(b))
+    }
+    else
+    {
+        cat(label, cat(" · ", cat(number(separation(a, b)), " km")))
+    }
 }
-fn reference(i: Int) -> Text {
-    if i==3 { "2 Chronicles 2:16" } else { if i==4 { "1 Kings 13:32" }
-    else { if i==5 { "1 Kings 4:24" } else { if i==6 { "Acts 10:38" }
-    else { if i==7 { "1 Chronicles 11:1" } else { "1 Chronicles 19:5" } } } } }
+
+fn reference(i: Int) -> Text
+{
+    if i == 3
+    {
+        "2 Chronicles 2:16"
+    }
+    else
+    {
+        if i == 4
+        {
+            "1 Kings 13:32"
+        }
+        else
+        {
+            if i == 5
+            {
+                "1 Kings 4:24"
+            }
+            else
+            {
+                if i == 6
+                {
+                    "Acts 10:38"
+                }
+                else
+                {
+                    if i == 7
+                    {
+                        "1 Chronicles 11:1"
+                    }
+                    else
+                    {
+                        "1 Chronicles 19:5"
+                    }
+                }
+            }
+        }
+    }
 }
-fn describe(i: Int) -> Bool {
-    let title = if i<3 { Site_title(site(i)) } else { Pin_name(pin(i)) };
-    let evidence = if i<3 { cat(Site_citation(site(i)),cat(" · ",Site_basis(site(i)))) } else { cat("Gazetteer reference · ",reference(i)) };
-    let note = if i<3 { Site_note(site(i)) } else { "Distances follow the shortest arc over a spherical Earth. They do not include detours or changes in elevation. Explore site studies at Jerusalem, Shiloh and Megiddo." };
-    setText(find("atlas-title"),title) && setText(find("atlas-cite"),evidence) && setText(find("atlas-note"),note)
+
+fn describe(i: Int) -> Bool
+{
+    let title = if i < 3
+    {
+        Site_title(site(i))
+    }
+    else
+    {
+        Pin_name(pin(i))
+    };
+    let evidence = if i < 3
+    {
+        cat(Site_citation(site(i)), cat(" · ", Site_basis(site(i))))
+    }
+    else
+    {
+        cat("Gazetteer reference · ", reference(i))
+    };
+    let note = if i < 3
+    {
+        Site_note(site(i))
+    }
+    else
+    {
+        "Distances follow the shortest arc over a spherical Earth. They do not\
+| include detours or changes in elevation. Explore site studies at Jerusalem,\
+| Shiloh and Megiddo."
+    };
+    setText(find("atlas-title"), title) && setText(find("atlas-cite"), evidence)
+        && setText(find("atlas-note"), note)
 }
-fn present(a: Int,b: Int) -> Bool {
+
+fn present(a: Int, b: Int) -> Bool
+{
     let panel = find("atlas-pins");
     let c = canvas(panel);
-    let state = setInt(panel,"data-selected",b);
-    let summary = setText(find("atlas-measure"),measurement(a,b));
+    let state = setInt(panel, "data-selected", b);
+    let summary = setText(find("atlas-measure"), measurement(a, b));
     let details = describe(b);
-    clear(c) && scale(c) && (a==b || segment(c,projectPin(a),projectPin(b))) && pins(c,0,b)
+    clear(c) && scale(c) && (a == b || segment(c, projectPin(a), projectPin(b)))
+        && pins(c, 0, b)
 }
-fn lookup(id: Text,i: Int) -> Int {
-    if i==count() { -1 } else { if id==cat("point-",number(i)) { i } else { lookup(id,i+1) } }
+
+fn lookup(id: Text, i: Int) -> Int
+{
+    if i == count()
+    {
+        -1
+    }
+    else
+    {
+        if id == cat("point-", number(i))
+        {
+            i
+        }
+        else
+        {
+            lookup(id, i + 1)
+        }
+    }
 }
-fn click(id: Text,x: Float64,y: Float64) -> Bool {
+
+fn click(id: Text, x: Float64, y: Float64) -> Bool
+{
     let e = find("atlas-pins");
-    let i = getInt(e,"data-selected",0);
-    let a = if i>=0 && i<count() { i } else { 0 };
-    let b = if id=="atlas-pins" { pick(0,roundInt(div(mul(x,f(950)),width(e))),roundInt(div(mul(y,f(800)),height(e)))) } else { lookup(id,0) };
-    b>=0 && present(a,b)
+    let i = getInt(e, "data-selected", 0);
+    let a = if i >= 0 && i < count()
+    {
+        i
+    }
+    else
+    {
+        0
+    };
+    let b = if id == "atlas-pins"
+    {
+        pick(
+            0,
+            roundInt(div(mul(x, f(950)), width(e))),
+            roundInt(div(mul(y, f(800)), height(e)))
+        )
+    }
+    else
+    {
+        lookup(id, 0)
+    };
+    b >= 0 && present(a, b)
 }
-fn event(kind: Text,id: Text,x: Float64,y: Float64,value: Text) -> Bool {
-    if kind=="load" && id=="atlas-source" { background("atlas-terrain") }
-    else { if kind=="error" && id=="atlas-source" {
-        setText(find("atlas-warning"),"Relief unavailable. Locations and distances remain usable.")
-    } else { kind=="click" && click(id,x,y) } }
+
+fn event(kind: Text, id: Text, x: Float64, y: Float64, value: Text) -> Bool
+{
+    if kind == "load" && id == "atlas-source"
+    {
+        background("atlas-terrain")
+    }
+    else
+    {
+        if kind == "error" && id == "atlas-source"
+        {
+            setText(
+                find("atlas-warning"),
+                "Relief unavailable. Locations and distances remain usable."
+            )
+        }
+        else
+        {
+            kind == "click" && click(id, x, y)
+        }
+    }
 }
-fn main() -> Bool {
+
+fn main() -> Bool
+{
     let root = find("app");
-    exists(root) && layout(root) && present(0,0)
+    exists(root) && layout(root) && present(0, 0)
 }

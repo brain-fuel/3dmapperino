@@ -1,0 +1,166 @@
+module AtlasBoundary
+
+import Browser (
+    Float64,
+    f,
+    div,
+    lt,
+    f64New,
+    f64Set
+)
+import DOM (
+    Canvas,
+    save,
+    restore
+)
+import CanvasPaths (
+    Path,
+    clip,
+    FillRule,
+    Join,
+    lineJoin,
+    stroke,
+    dash
+)
+
+export
+    Weight,
+    rule,
+    emphasize,
+    edgeWash
+
+// Widths stay in CSS pixels even when the owner's path is in world units.
+// The caller supplies topology. A shore or an internal
+// subdivision never receives the same emphasis as a political boundary.
+enum Weight
+{
+    Coast,
+    Division,
+    Surrounding,
+    Frontier,
+    Shared
+}
+
+fn nib(k: Float64, hundredths: Int) -> Float64
+{
+    div(div(f(hundredths), f(100)), k)
+}
+
+fn breaks(c: Canvas, k: Float64) -> Bool
+{
+    let a = f64New(2);
+    let first = f64Set(a, 0, nib(k, 340));
+    let gap = f64Set(a, 1, nib(k, 290));
+    dash(c, a, f(0))
+}
+
+fn edge(c: Canvas, path: Path, k: Float64, weight: Weight) -> Bool
+{
+    let width = cases(
+        weight,
+        Coast(), 60,
+        Division(), 65,
+        Surrounding(), 85,
+        Frontier(), 115,
+        Shared(), 145
+    );
+    let ink = cases(
+        weight,
+        Coast(), "#28556380",
+        Division(), "#68472e59",
+        Surrounding(), "#654327bd",
+        Frontier(), "#543421cc",
+        Shared(), "#472b1ae0"
+    );
+    let minor = cases(weight, Coast(), true, Division(), true, _, false);
+    let broken = cases(weight, Surrounding(), true, _, false);
+    let distant = lt(k, f(3200));
+    let size = if distant
+    {
+        width * 2 / 3
+    }
+    else
+    {
+        width
+    };
+    let shade = minor || distant || broken
+        || (
+        stroke(c, path, "#6338180a", nib(k, 1200))
+            && stroke(c, path, "#6338180d", nib(k, 760))
+            && stroke(c, path, "#63381814", nib(k, 490))
+    );
+    let light = minor || distant || stroke(
+        c,
+        path,
+        if broken
+        {
+            "#fff4d242"
+        }
+        else
+        {
+            "#fff6d99c"
+        },
+        nib(k, size + 155)
+    );
+    shade && light && (!broken || breaks(c, k))
+        && stroke(c, path, ink, nib(k, size))
+}
+
+fn rule(c: Canvas, path: Path, k: Float64, weight: Weight) -> Bool
+{
+    let pushed = save(c) && lineJoin(c, Round()) && dash(c, f64New(0), f(0));
+    let drawn = pushed && edge(c, path, k, weight);
+    let pop = restore(c);
+    drawn && pop
+}
+
+fn emphasize(c: Canvas, path: Path, k: Float64) -> Bool
+{
+    let pushed = save(c) && lineJoin(c, Round()) && dash(c, f64New(0), f(0));
+    let lit = pushed && stroke(c, path, "#a746142b", nib(k, 900))
+        && stroke(c, path, "#fff2ccda", nib(k, 410))
+        && stroke(c, path, "#983911ec", nib(k, 205));
+    let pop = restore(c);
+    lit && pop
+}
+
+// Use the exact fill path as a mask. A graduated band sits entirely inside
+// the territory. Adjacent washes cannot add tint across their common edge.
+fn deeper(ink: Text) -> Text
+{
+    if ink == "#8cce8b" || ink == "#59cfbf"
+    {
+        "#2e714e"
+    }
+    else
+    {
+        if ink == "#74b9ec" || ink == "#bc9aed"
+        {
+            "#4f577b"
+        }
+        else
+        {
+            if ink == "#ffcd4f"
+            {
+                "#a46314"
+            }
+            else
+            {
+                "#a14025"
+            }
+        }
+    }
+}
+
+fn edgeWash(c: Canvas, path: Path, face: Path, k: Float64, ink: Text) -> Bool
+{
+    let pigment = deeper(ink);
+    let mask = save(c) && clip(c, face, EvenOdd()) && lineJoin(c, Round());
+    let band = mask && stroke(c, path, text_concat(pigment, "0a"), nib(k, 2450))
+        && stroke(c, path, text_concat(pigment, "0c"), nib(k, 1830))
+        && stroke(c, path, text_concat(pigment, "11"), nib(k, 1210))
+        && stroke(c, path, text_concat(pigment, "16"), nib(k, 720))
+        && stroke(c, path, text_concat(pigment, "1a"), nib(k, 400));
+    let pop = restore(c);
+    band && pop
+}

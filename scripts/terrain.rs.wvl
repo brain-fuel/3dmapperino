@@ -36,12 +36,20 @@ fn decimal(r: Int, n: Int) -> Text
 
 fn pair(a: Int, b: Int, n: Int) -> Text
 {
-    join("[\n      ", join(decimal(a, n), ",\n      ", decimal(b, n)), "\n    ]")
+    join(
+        "[\n      ",
+        join(decimal(a, n), ",\n      ", decimal(b, n)),
+        "\n    ]"
+    )
 }
 
 fn metadata(g: Grid) -> Text
 {
-    let name = join("  {\n    \"name\": ", quoted(Grid_name(g)), ",\n    \"origin\": ");
+    let name = join(
+        "  {\n    \"name\": ",
+        quoted(Grid_name(g)),
+        ",\n    \"origin\": "
+    );
     let origin = pair(Grid_x(g), Grid_y(g), Grid_scale(g));
     let size = pair(Grid_width(g), Grid_height(g), Grid_scale(g));
     join(cat(name, origin), ",\n    \"size\": ", cat(size, "\n  }"))
@@ -69,7 +77,11 @@ fn url(g: Grid, i: Int) -> Text
     let x = unsigned(Grid_x(g) + i % Grid_width(g));
     let y = unsigned(Grid_y(g) + i / Grid_width(g));
     let path = join(unsigned(Grid_zoom(g)), "/", join(x, "/", y));
-    join("https://s3.amazonaws.com/elevation-tiles-prod/terrarium/", path, ".png")
+    join(
+        "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/",
+        path,
+        ".png"
+    )
 }
 
 fn tile(g: Grid, i: Int) -> Text

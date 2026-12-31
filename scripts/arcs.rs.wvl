@@ -189,8 +189,9 @@ fn valid(a: Parts, i: Int) -> Bool
     }
     else
     {
-        degree(a, Part_start(Parts_get(a, i)), 0) == 2 && degree(a, Part_finish(Parts_get(a, i)), 0) ==
-            2 && valid(a, i + 1)
+        degree(a, Part_start(Parts_get(a, i)), 0) == 2
+            && degree(a, Part_finish(Parts_get(a, i)), 0) == 2
+            && valid(a, i + 1)
     }
 }
 
@@ -213,7 +214,12 @@ fn chain(c: Chain, p: Part, i: Int) -> Chain
     {
         Part_backward(p)
     };
-    Chain(Chain_first(c), finish, cat(Chain_body(c), more), Used_insert(Chain_used(c), i))
+    Chain(
+        Chain_first(c),
+        finish,
+        cat(Chain_body(c), more),
+        Used_insert(Chain_used(c), i)
+    )
 }
 
 fn walk(a: Parts, c: Chain, i: Int) -> Chain
@@ -224,7 +230,8 @@ fn walk(a: Parts, c: Chain, i: Int) -> Chain
     }
     else
     {
-        if !Used_has(Chain_used(c), i) && touches(Parts_get(a, i), Chain_last(c)) > 0
+        if !Used_has(Chain_used(c), i)
+            && touches(Parts_get(a, i), Chain_last(c)) > 0
         {
             walk(a, chain(c, Parts_get(a, i), i), 0)
         }
@@ -329,6 +336,10 @@ fn main() -> Text needs { Input, State }
     let ok = requireInput(number(lookupField(c, "scale")) == 10000000000000);
     let a = expect(lookupField(c, "arcs"), 91);
     let r = expect(lookupField(c, "regions"), 123);
-    let head = join("{\"scale\":10000,\"stop\":", raw(lookupField(c, "stop")), ",\"regions\":{");
+    let head = join(
+        "{\"scale\":10000,\"stop\":",
+        raw(lookupField(c, "stop")),
+        ",\"regions\":{"
+    );
     join(head, regions(a, r, ""), "}}")
 }

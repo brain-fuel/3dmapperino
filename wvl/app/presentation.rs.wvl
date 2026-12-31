@@ -1,5 +1,12 @@
 module Presentation
 
+import AtlasFeatures (
+    Scene
+)
+import AtlasDeck (
+    render,
+    Surfaces
+)
 import DOM (
     Element,
     find,
@@ -118,7 +125,11 @@ fn entry(m: MapModel, i: Int) -> Entry
 
 fn halo(e: Element) -> Bool
 {
-    style(e, "text-shadow", "0 0 2px #fff8da,0 0 3px #fff8da,0 0 5px #fff8da,0 0 7px #fff8da")
+    style(
+        e,
+        "text-shadow",
+        "0 0 2px #fff8da,0 0 3px #fff8da,0 0 5px #fff8da,0 0 7px #fff8da"
+    )
 }
 
 fn region(e: Element, a: Label, narrow: Bool) -> Bool
@@ -192,8 +203,13 @@ fn region(e: Element, a: Label, narrow: Bool) -> Bool
             }
         }
     );
-    let road = via && style(e, "pointer-events", "auto") && style(e, "cursor", "pointer");
-    style(e, "transform", join("translate(-50%,-50%) rotate(", decimal(Label_angle(a)), "deg)"))
+    let road = via && style(e, "pointer-events", "auto")
+        && style(e, "cursor", "pointer");
+    style(
+        e,
+        "transform",
+        join("translate(-50%,-50%) rotate(", decimal(Label_angle(a)), "deg)")
+    )
 }
 
 fn place(e: Element, a: Label, narrow: Bool) -> Bool
@@ -293,11 +309,11 @@ fn place(e: Element, a: Label, narrow: Bool) -> Bool
             "0"
         },
         "50%"
-    ) && style(marker, "transform", "translate(-50%,-50%)") && style(
-        marker,
-        "width",
-        px(radius * 2)
-    ) && style(marker, "height", px(radius * 2)) && style(marker, "border-radius", "50%") && style(
+    ) && style(marker, "transform", "translate(-50%,-50%)")
+        && style(marker, "width", px(radius * 2))
+        && style(marker, "height", px(radius * 2))
+        && style(marker, "border-radius", "50%")
+        && style(
         marker,
         "background",
         if selected
@@ -309,12 +325,12 @@ fn place(e: Element, a: Label, narrow: Bool) -> Bool
             ink()
         }
     ) && style(marker, "border", "2px solid #fff9e5");
-    let color = style(marker, "color", paper()) && style(marker, "text-shadow", "none") && style(
-        marker,
-        "font",
-        join("bold ", px(radius + 3), " system-ui")
-    ) && style(marker, "line-height", px(radius * 2));
-    let text = style(e, "font", join("bold ", px(size), " Georgia")) && style(
+    let color = style(marker, "color", paper())
+        && style(marker, "text-shadow", "none")
+        && style(marker, "font", join("bold ", px(radius + 3), " system-ui"))
+        && style(marker, "line-height", px(radius * 2));
+    let text = style(e, "font", join("bold ", px(size), " Georgia"))
+        && style(
         e,
         "color",
         if selected
@@ -326,8 +342,10 @@ fn place(e: Element, a: Label, narrow: Bool) -> Bool
             "#132e2b"
         }
     );
-    let click = style(e, "pointer-events", "auto") && style(e, "cursor", "pointer");
-    style(e, "padding", cat("4px ", px(radius + 5))) && style(
+    let click = style(e, "pointer-events", "auto")
+        && style(e, "cursor", "pointer");
+    style(e, "padding", cat("4px ", px(radius + 5)))
+        && style(
         e,
         "transform",
         if west
@@ -344,11 +362,10 @@ fn place(e: Element, a: Label, narrow: Bool) -> Bool
 fn badge(e: Element, a: Label, narrow: Bool, measure: Bool) -> Bool
 {
     let p = pin(e, px(Label_x(a) / 1000), px(Label_y(a) / 1000));
-    let k = setAttr(e, "class", Label_style(a)) && style(e, "white-space", "nowrap") && style(
-        e,
-        "border",
-        "0"
-    ) && style(e, "background", "transparent") && style(e, "padding", "0") && halo(e);
+    let k = setAttr(e, "class", Label_style(a))
+        && style(e, "white-space", "nowrap") && style(e, "border", "0")
+        && style(e, "background", "transparent") && style(e, "padding", "0")
+        && halo(e);
     let isArea = starts(Label_key(a), "@");
     let data = if isArea
     {
@@ -361,7 +378,8 @@ fn badge(e: Element, a: Label, narrow: Bool, measure: Bool) -> Bool
     !measure || style(e, "pointer-events", "none")
 }
 
-fn badges(parent: Element, a: Labels, i: Int, narrow: Bool, measure: Bool) -> Bool
+fn badges(parent: Element, a: Labels, i: Int, narrow: Bool, measure: Bool) ->
+    Bool
 {
     if i == Labels_len(a)
     {
@@ -369,7 +387,8 @@ fn badges(parent: Element, a: Labels, i: Int, narrow: Bool, measure: Bool) -> Bo
     }
     else
     {
-        make(parent, Labels_get(a, i), narrow, measure) && badges(parent, a, i + 1, narrow, measure)
+        make(parent, Labels_get(a, i), narrow, measure)
+            && badges(parent, a, i + 1, narrow, measure)
     }
 }
 
@@ -388,35 +407,45 @@ fn make(parent: Element, a: Label, narrow: Bool, measure: Bool) -> Bool
     badge(e, a, narrow, measure)
 }
 
-fn inspect(e: Element, title: Text, subtitle: Text, action: Text, buttonText: Text) -> Bool
+fn inspect(
+    e: Element,
+    title: Text,
+    subtitle: Text,
+    action: Text,
+    buttonText: Text
+) -> Bool
 {
     let h = node(e, "strong", "title", title);
     let t = node(e, "div", "subtitle", subtitle);
     let b = button(e, action, buttonText);
-    let formatting = style(h, "font", "bold clamp(17px, 3vw, 22px) Georgia") && style(
-        t,
-        "font",
-        "12px system-ui"
-    ) && style(t, "margin", "4px 0 7px");
+    let formatting = style(h, "font", "bold clamp(17px, 3vw, 22px) Georgia")
+        && style(t, "font", "12px system-ui") && style(t, "margin", "4px 0\
+| 7px");
     style(b, "padding", "7px 11px") && toggle(action, true)
 }
 
 fn study(parent: Element, i: Int) -> Bool
 {
     let image = node(parent, "div", "art", "");
-    let picture = style(image, "background-image", "url(/sites.webp)") && style(
+    let picture = style(image, "background-image", "url(/sites.webp)")
+        && style(image, "background-size", "100% auto")
+        && style(
         image,
-        "background-size",
-        "100% auto"
-    ) && style(image, "background-position", join("center ", decimal(i * 50), "%")) && style(
-        image,
-        "mix-blend-mode",
-        "multiply"
-    ) && style(image, "width", "clamp(62px, 19vw, 100px)") && style(image, "aspect-ratio", "1") &&
-        style(image, "flex-shrink", "0");
+        "background-position",
+        join("center ", decimal(i * 50), "%")
+    ) && style(image, "mix-blend-mode", "multiply")
+        && style(image, "width", "clamp(62px, 19vw, 100px)")
+        && style(image, "aspect-ratio", "1") && style(image, "flex-shrink",\
+| "0");
     let box = node(parent, "div", "description", "");
     let s = site(i);
-    let details = inspect(box, Site_title(s), Site_citation(s), "enter", "Explore in 3D");
+    let details = inspect(
+        box,
+        Site_title(s),
+        Site_citation(s),
+        "enter",
+        "Explore in 3D"
+    );
     let next = button(box, "cycle", "›");
     label(next, "Next site")
 }
@@ -424,7 +453,11 @@ fn study(parent: Element, i: Int) -> Bool
 fn ordinary(parent: Element, e: Entry) -> Bool
 {
     let box = node(parent, "div", "description", "");
-    let citation = join(decimal(Entry_count(e)), " references  ·  ", Entry_verse(e));
+    let citation = join(
+        decimal(Entry_count(e)),
+        " references  ·  ",
+        Entry_verse(e)
+    );
     inspect(box, Entry_name(e), citation, "center", "Zoom to place")
 }
 
@@ -458,11 +491,9 @@ fn card(m: MapModel) -> Bool
         Way(r), corridor(parent, r)
     );
     let close = button(parent, "close", "×");
-    label(close, "Clear selection") && style(close, "margin-left", "auto") && style(
-        close,
-        "align-self",
-        "flex-start"
-    ) && style(close, "font-size", "18px")
+    label(close, "Clear selection") && style(close, "margin-left", "auto")
+        && style(close, "align-self", "flex-start")
+        && style(close, "font-size", "18px")
 }
 
 fn readout(r: Readout) -> Text
@@ -473,7 +504,11 @@ fn readout(r: Readout) -> Text
         ChooseFirst(), "  Select the first point  ",
         ChooseSecond(_), "  Select the second point  ",
         Distance(k, m, _, _, _, heights), cat(
-            join(cat("  ", decimal(roundInt(k))), " km  ·  ", cat(decimal(roundInt(m)), " mi  ")),
+            join(
+                cat("  ", decimal(roundInt(k))),
+                " km  ·  ",
+                cat(decimal(roundInt(m)), " mi  ")
+            ),
             altitude(heights)
         )
     )
@@ -495,20 +530,34 @@ fn scale(s: Scale) -> Bool
     ) && style(find("scale"), "width", px(roundInt(Scale_pixels(s))))
 }
 
-fn present(m: MapModel, g: Geometry, h: Heights) -> Bool
+fn present(m: MapModel, g: Geometry, h: Heights, scene: Scene) -> Bool
 {
     let c = canvas(find("map"));
-    let reset = fit(c, f(sizeX()), f(sizeY()), pixelRatio()) && clear(c) && set("labels", "");
+    let reset = fit(c, f(sizeX()), f(sizeY()), pixelRatio()) && clear(c)
+        && set("labels", "");
     let o = paintMap(c, m, g, h);
+    let extra = render(c, Overlay_basis(o), scene, Surfaces_empty());
     let state = MapModel_state(m);
-    let data = badges(find("labels"), Overlay_labels(o), 0, small(sizeX()), measuring(state));
-    let legend = set("notice", readout(Overlay_readout(o))) && scale(Overlay_scale(o));
-    card(m)
+    let data = badges(
+        find("labels"),
+        Overlay_labels(o),
+        0,
+        small(sizeX()),
+        measuring(state)
+    );
+    let legend = set("notice", readout(Overlay_readout(o)))
+        && scale(Overlay_scale(o));
+    extra && card(m)
 }
 
 fn roadId(r: Road) -> Text
 {
-    cases(r, ViaMaris(), "via", International(), "international", Regional(), "regional")
+    cases(
+        r,
+        ViaMaris(), "via",
+        International(), "international",
+        Regional(), "regional"
+    )
 }
 
 fn result(id: Text, title: Text) -> Bool
@@ -558,18 +607,16 @@ fn lookup(m: MapModel, id: Text) -> Int
 fn results(m: MapModel, q: Text) -> Bool
 {
     let reset = set("results", "") && remember("first", "");
-    let choices = list(m, query(m, q), 0) && offer(ViaMaris(), q) && offer(International(), q) &&
-        offer(Regional(), q);
+    let choices = list(m, query(m, q), 0) && offer(ViaMaris(), q)
+        && offer(International(), q) && offer(Regional(), q);
     let empty = field("first") != "" || set("results", "No matches");
     show("results", true)
 }
 
 fn dismiss() -> Bool
 {
-    show("results", false) && show("options", false) && setValue(find("search"), "") && remember(
-        "first",
-        ""
-    )
+    show("results", false) && show("options", false)
+        && setValue(find("search"), "") && remember("first", "")
 }
 
 fn altitude(r: Range) -> Text
@@ -577,6 +624,10 @@ fn altitude(r: Range) -> Text
     cases(
         r,
         Empty(), "",
-        Span(low, high, _), join(cat("·  ", decimal(low)), "–", cat(decimal(high), " m  "))
+        Span(low, high, _), join(
+            cat("·  ", decimal(low)),
+            "–",
+            cat(decimal(high), " m  ")
+        )
     )
 }

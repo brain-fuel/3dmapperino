@@ -1,0 +1,136 @@
+module DemoPicking
+
+import Application (
+    Environment,
+    Event
+)
+import BibleAtlas (
+    Model,
+    Transition,
+    initWith,
+    update,
+    render
+)
+import AtlasMap (
+    viewFrame
+)
+import AtlasFeatures (
+    Scene,
+    Point,
+    Edge,
+    Edges,
+    Feature,
+    Features,
+    provide,
+    items
+)
+import AtlasLayers (
+    Entry,
+    Kind,
+    current,
+    enabled
+)
+import AtlasGeo (
+    Pixel,
+    Projection,
+    project,
+    micro
+)
+import Browser (
+    f
+)
+import DOM (
+    find,
+    attr,
+    text,
+    setText
+)
+
+export
+    main
+
+fn inject(s: Scene) -> Scene
+{
+    let e = Entry("stations", "Field survey", Topology(), true);
+    let far = Feature("Buoy", Point(34100000, 32000000), 0, Edges_empty());
+    let edge = Edge(Point(33900000, 32600000), Point(34500000, 32600000));
+    let line = Feature(
+        "Depth profile",
+        Point(33900000, 32600000),
+        0,
+        Edges_push(Edges_empty(), edge)
+    );
+    let data = Features_push(Features_push(Features_empty(), far), line);
+    provide(s, e, "#009955", data)
+}
+
+fn click(m: Model, id: Text, p: Pixel) -> Model
+{
+    let event = Event("click", id, Pixel_x(p), Pixel_y(p), "");
+    Transition_model(update(m, event))
+}
+
+fn button(m: Model, id: Text) -> Model
+{
+    click(m, id, Pixel(f(0), f(0)))
+}
+
+fn tap(m: Model, p: Point) -> Model
+{
+    let geo = micro(Point_longitudeMicro(p), Point_latitudeMicro(p));
+    cases(
+        project(viewFrame(Model_map(m)), geo),
+        Hidden(), m,
+        Shown(q), click(m, "map", q)
+    )
+}
+
+fn selected(m: Model, id: Text, title: Text) -> Bool
+{
+    let s = Model_scene(m);
+    render(m) && current(Scene_catalog(s)) == id
+        && enabled(Scene_catalog(s), id)
+        && attr(find("options"), "data-show") == "yes"
+        && attr(find(text_concat("layer-", id)), "aria-current") == "true"
+        && text(find("activeFeature")) == title
+}
+
+fn custom(m: Model) -> Bool
+{
+    let picked = tap(m, Point(34200000, 32600000));
+    let first = button(picked, "nextFeature");
+    let prior = button(first, "previousFeature");
+    selected(picked, "stations", "Depth profile · 2/2")
+        && selected(first, "stations", "Buoy · 1/2")
+        && selected(prior, "stations", "Depth profile · 2/2")
+}
+
+fn builtIn(m: Model) -> Bool
+{
+    let shown = button(button(m, "layer-topology"), "layer-division");
+    let fixed = items(Model_scene(shown), "division");
+    let point = Feature_center(Features_get(fixed, 1));
+    let behind = Feature_center(Features_get(fixed, 0));
+    let second = tap(shown, point);
+    let hidden = button(second, "layer-division");
+    let exposed = tap(hidden, behind);
+    render(shown) && selected(second, "division", "Moab · Edom · 2/2")
+        && render(hidden)
+        && selected(exposed, "topology", "Judah · Israel · 1/3")
+}
+
+fn main() -> Bool
+{
+    let env = Environment(f(1280), f(800), f(1), "");
+    let m = Transition_model(initWith(env, inject));
+    let ok = render(m) && custom(m) && builtIn(m);
+    let result = if ok
+    {
+        "Public map picking passed"
+    }
+    else
+    {
+        "Public map picking failed"
+    };
+    setText(find("app"), result) && ok
+}

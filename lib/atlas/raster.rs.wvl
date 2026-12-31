@@ -77,7 +77,10 @@ fn uv(area: Extent, p: Point) -> Pixel
 {
     let half = div(f(1), f(2));
     let x = add(div(Point_lon(p), f(360)), half);
-    let y = sub(half, div(asinh(tan(mul(Point_lat(p), rad()))), mul(f(2), pi())));
+    let y = sub(
+        half,
+        div(asinh(tan(mul(Point_lat(p), rad()))), mul(f(2), pi()))
+    );
     Pixel(
         div(sub(x, Extent_left(area)), Extent_width(area)),
         div(sub(y, Extent_top(area)), Extent_height(area))
@@ -110,7 +113,8 @@ fn valid(area: Extent) -> Bool
 fn heights(area: Extent, width: Int, height: Int, rgba: U8Buffer) -> Grid
     requires
     {
-        valid(area) && width > 0 && height > 0 && u8Len(rgba) == 4 * width * height
+        valid(area) && width > 0 && height > 0
+            && u8Len(rgba) == 4 * width * height
     }
 {
     let data = u8New(width * height);
@@ -155,7 +159,9 @@ fn sample(grid: Grid, p: Point) -> Reading
         unpack(
             u8Get(
                 Grid_data(grid),
-                floorInt(mul(y, f(Grid_height(grid)))) * width + floorInt(mul(x, f(width)))
+                floorInt(mul(y, f(Grid_height(grid)))) * width + floorInt(
+                    mul(x, f(width))
+                )
             )
         )
     }
@@ -212,7 +218,8 @@ fn include(state: Range, reading: Reading) -> Range
     cases(reading, NoData(), state, Metres(h), includeValue(state, h))
 }
 
-fn measure(path: F64Buffer, layer: Field, state: Range, lo: Int, hi: Int) -> Range
+fn measure(path: F64Buffer, layer: Field, state: Range, lo: Int, hi: Int) ->
+    Range
 {
     let mid = (lo + hi) / 2;
     let left = if lo == mid
@@ -225,7 +232,10 @@ fn measure(path: F64Buffer, layer: Field, state: Range, lo: Int, hi: Int) -> Ran
     };
     if lo == mid
     {
-        include(state, layer(Point(f64Get(path, 2 * lo + 1), f64Get(path, 2 * lo))))
+        include(
+            state,
+            layer(Point(f64Get(path, 2 * lo + 1), f64Get(path, 2 * lo)))
+        )
     }
     else
     {

@@ -1,0 +1,30 @@
+module ProjectFile
+
+import Project (
+    Project,
+    Sources,
+    build,
+    source,
+    browserTest,
+    manifest
+)
+
+export
+    main
+
+fn main() -> Text
+{
+    let geo = source("../../lib/atlas/geo.rs.wvl");
+    let b = Sources_push(geo, "../../lib/atlas/viewport.rs.wvl");
+    let paths = Sources_push(b, "../../lib/atlas/vectors.rs.wvl");
+    let canvas = Sources_push(paths, "../library/canvas.rs.wvl");
+    let geometry = Sources_push(canvas, "geometry.rs.wvl");
+    let files = Sources_push(geometry, "table.rs.wvl");
+    let test = browserTest(
+        "multipart",
+        "VectorTable",
+        files,
+        "Multipart checks passed"
+    );
+    manifest(Project("assets", "", build(test)))
+}

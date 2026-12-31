@@ -66,8 +66,9 @@ fn code(h: Int) -> Int
 
 fn check() -> Bool
 {
-    fixed(128, 0, 0) == 0 && fixed(127, 255, 128) == -128 && code(-430 * 256) == 7 && code(0) == 50
-        && code(5 * 256) == 50 && code(15 * 256) == 52 && code(3200 * 256) == 255
+    fixed(128, 0, 0) == 0 && fixed(127, 255, 128) == -128
+        && code(-430 * 256) == 7 && code(0) == 50 && code(5 * 256) == 50
+        && code(15 * 256) == 52 && code(3200 * 256) == 255
 }
 
 fn grey(b: Bytes, i: Int) -> Text
@@ -95,8 +96,14 @@ fn slope(b: Bytes, i: Int, r: Int) -> Int
 {
     let x = i % 256;
     let y = i / 256;
-    let dx = sample(b, 256 * y + clamp(x + r, 0, 255)) - sample(b, 256 * y + clamp(x - r, 0, 255));
-    let dy = sample(b, 256 * clamp(y + r, 0, 255) + x) - sample(b, 256 * clamp(y - r, 0, 255) + x);
+    let dx = sample(b, 256 * y + clamp(x + r, 0, 255)) - sample(
+        b,
+        256 * y + clamp(x - r, 0, 255)
+    );
+    let dy = sample(b, 256 * clamp(y + r, 0, 255) + x) - sample(
+        b,
+        256 * clamp(y - r, 0, 255) + x
+    );
     clamp((70 * dx + 61 * dy) / (r * 256 * 100), -85, 85)
 }
 // A fast tile proof for inspecting heights and directional shading before
@@ -104,7 +111,9 @@ fn slope(b: Bytes, i: Int, r: Int) -> Int
 fn tint(b: Bytes, i: Int) -> Text
 {
     let t = clamp(sample(b, i) / 256, -500, 2200);
-    let light = (54 * slope(b, i, 1) + 35 * slope(b, i, 3) + 22 * slope(b, i, 7)) / 100;
+    let light = (
+        54 * slope(b, i, 1) + 35 * slope(b, i, 3) + 22 * slope(b, i, 7)
+    ) / 100;
     let low = clamp(400 - t, 0, 900);
     let high = clamp(t - 850, 0, 1350);
     if byte_at(b, i * 4 + 3) == 0
@@ -197,7 +206,15 @@ fn column(b: Bytes, n: Int, x: Int, p: Int, y: Int, c: Int, sum: Int) -> Int
     }
     else
     {
-        column(b, n, x, p + 1, y, c, sum + overlap(p, x, n) * byte_at(b, 3 * (y * n + p) + c))
+        column(
+            b,
+            n,
+            x,
+            p + 1,
+            y,
+            c,
+            sum + overlap(p, x, n) * byte_at(b, 3 * (y * n + p) + c)
+        )
     }
 }
 
@@ -224,7 +241,11 @@ fn channel(b: Bytes, n: Int, x: Int, y: Int, q: Int, c: Int, sum: Int) -> Int
 fn pixel(b: Bytes, n: Int, x: Int, y: Int) -> Text
 {
     let q = y * n / 288;
-    rgb(channel(b, n, x, y, q, 0, 0), channel(b, n, x, y, q, 1, 0), channel(b, n, x, y, q, 2, 0))
+    rgb(
+        channel(b, n, x, y, q, 0, 0),
+        channel(b, n, x, y, q, 1, 0),
+        channel(b, n, x, y, q, 2, 0)
+    )
 }
 
 fn plate(b: Bytes, n: Int, lo: Int, hi: Int) -> Text

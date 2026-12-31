@@ -1,78 +1,282 @@
 module SiteView
-import Browser (Float64, f, sub, add, div, mul, sqrt, lt)
-import SiteCamera (Pose, Camera, Lens, Point3, Action, eye, reset, resize, control)
-export Model, Draw, openSite, frame, update, press, move, release, scroll, closeSite, alive
-struct Contact { id: Int, x: Float64, y: Float64, pan: Bool }
-enum Fingers { Free, One(a: Contact), Pair(a: Contact, b: Contact) }
-struct Model { site: Int, camera: Camera, gesture: Fingers, active: Bool }
-struct Draw { position: Point3, target: Point3, lens: Lens, zoom: Float64 }
 
-fn openSite(site: Int, w: Int, h: Int) -> Model {
-    Model(site,Camera(reset(site),resize(site,w,h)),Free(),true)
+import Browser (
+    Float64,
+    f,
+    sub,
+    add,
+    div,
+    mul,
+    sqrt,
+    lt
+)
+import SiteCamera (
+    Pose,
+    Camera,
+    Lens,
+    Point3,
+    Action,
+    eye,
+    reset,
+    resize,
+    control
+)
+
+export
+    Model,
+    Draw,
+    openSite,
+    frame,
+    update,
+    press,
+    move,
+    release,
+    scroll,
+    closeSite,
+    alive
+
+struct Contact
+{
+    id: Int,
+    x: Float64,
+    y: Float64,
+    pan: Bool
 }
-fn frame(m: Model) -> Draw requires { Model_active(m) } {
+
+enum Fingers
+{
+    Free,
+    One(a: Contact),
+    Pair(a: Contact, b: Contact)
+}
+
+struct Model
+{
+    site: Int,
+    camera: Camera,
+    gesture: Fingers,
+    active: Bool
+}
+
+struct Draw
+{
+    position: Point3,
+    target: Point3,
+    lens: Lens,
+    zoom: Float64
+}
+
+fn openSite(site: Int, w: Int, h: Int) -> Model
+{
+    Model(site, Camera(reset(site), resize(site, w, h)), Free(), true)
+}
+
+fn frame(m: Model) -> Draw
+    requires
+    {
+        Model_active(m)
+    }
+{
     let c = Model_camera(m);
     let p = Camera_pose(c);
-    Draw(eye(p),Pose_target(p),Camera_lens(c),Pose_zoom(p))
-}
-fn alive(m: Model) -> Bool { Model_active(m) }
-fn closeSite(m: Model) -> Model { Model(Model_site(m),Model_camera(m),Free(),false) }
-fn update(m: Model, a: Action) -> Model {
-    if alive(m) { with_Model_camera(m,control(Model_site(m),Model_camera(m),a)) } else { m }
+    Draw(eye(p), Pose_target(p), Camera_lens(c), Pose_zoom(p))
 }
 
-fn point(old: Contact, x: Float64, y: Float64) -> Contact {
-    Contact(Contact_id(old),x,y,Contact_pan(old))
-}
-fn press(m: Model, id: Int, x: Float64, y: Float64, pan: Bool) -> Model {
-    let next = Contact(id,x,y,pan);
-    if alive(m) {
-        cases(Model_gesture(m),
-            Free(), with_Model_gesture(m,One(next)),
-            One(a), if Contact_id(a) == id { m } else { with_Model_gesture(m,Pair(a,next)) },
-            Pair(_,_), m)
-    } else { m }
-}
-fn release(m: Model, id: Int) -> Model {
-    cases(Model_gesture(m),
-        Free(), m,
-        One(a), if Contact_id(a) == id { with_Model_gesture(m,Free()) } else { m },
-        Pair(b,c), if Contact_id(b) == id { with_Model_gesture(m,One(c)) }
-                       else { if Contact_id(c) == id { with_Model_gesture(m,One(b)) } else { m } })
+fn alive(m: Model) -> Bool
+{
+    Model_active(m)
 }
 
-fn drag(m: Model, a: Contact, x: Float64, y: Float64) -> Model {
-    let dx = sub(x,Contact_x(a));
-    let dy = sub(y,Contact_y(a));
-    let action = if Contact_pan(a) { Slide(dx,dy) } else { Rotate(dx,dy) };
-    with_Model_gesture(update(m,action),One(point(a,x,y)))
+fn closeSite(m: Model) -> Model
+{
+    Model(Model_site(m), Model_camera(m), Free(), false)
 }
-fn span(a: Contact, b: Contact) -> Float64 {
-    let x = sub(Contact_x(a),Contact_x(b));
-    let y = sub(Contact_y(a),Contact_y(b));
-    sqrt(add(mul(x,x),mul(y,y)))
+
+fn update(m: Model, a: Action) -> Model
+{
+    if alive(m)
+    {
+        with_Model_camera(m, control(Model_site(m), Model_camera(m), a))
+    }
+    else
+    {
+        m
+    }
 }
-fn mean(a: Float64, b: Float64) -> Float64 { div(add(a,b),f(2)) }
-fn pinch(m: Model, a: Contact, b: Contact, x: Float64, y: Float64) -> Model {
-    let next = point(a,x,y);
-    let old = span(a,b);
-    let now = span(next,b);
-    let ratio = if lt(f(0),old) && lt(f(0),now) { div(now,old) } else { f(1) };
-    let dx = div(sub(x,Contact_x(a)),f(2));
-    let dy = div(sub(y,Contact_y(a)),f(2));
-    let moved = update(m,Slide(dx,dy));
-    let scaled = update(moved,Pinch(ratio,mean(x,Contact_x(b)),mean(y,Contact_y(b))));
-    with_Model_gesture(scaled,Pair(next,b))
+
+fn point(old: Contact, x: Float64, y: Float64) -> Contact
+{
+    Contact(Contact_id(old), x, y, Contact_pan(old))
 }
-fn move(m: Model, id: Int, x: Float64, y: Float64) -> Model {
-    cases(Model_gesture(m),
+
+fn press(m: Model, id: Int, x: Float64, y: Float64, pan: Bool) -> Model
+{
+    let next = Contact(id, x, y, pan);
+    if alive(m)
+    {
+        cases(
+            Model_gesture(m),
+            Free(), with_Model_gesture(m, One(next)),
+            One(a), if Contact_id(a) == id
+            {
+                m
+            }
+            else
+            {
+                with_Model_gesture(m, Pair(a, next))
+            },
+            Pair(_, _), m
+        )
+    }
+    else
+    {
+        m
+    }
+}
+
+fn release(m: Model, id: Int) -> Model
+{
+    cases(
+        Model_gesture(m),
         Free(), m,
-        One(a), if Contact_id(a) == id { drag(m,a,x,y) } else { m },
-        Pair(b,c), if Contact_id(b) == id { pinch(m,b,c,x,y) }
-                    else { if Contact_id(c) == id { pinch(m,c,b,x,y) } else { m } })
+        One(a), if Contact_id(a) == id
+        {
+            with_Model_gesture(m, Free())
+        }
+        else
+        {
+            m
+        },
+        Pair(b, c), if Contact_id(b) == id
+        {
+            with_Model_gesture(m, One(c))
+        }
+        else
+        {
+            if Contact_id(c) == id
+            {
+                with_Model_gesture(m, One(b))
+            }
+            else
+            {
+                m
+            }
+        }
+    )
 }
-fn scroll(m: Model, delta: Float64, mode: Int, trackpad: Bool, x: Float64, y: Float64) -> Model {
-    let lines = if mode == 1 { 16 } else { if mode == 2 { 100 } else { 1 } };
-    let k = if trackpad { 10 } else { 1 };
-    update(m,Wheel(mul(delta,f(lines*k)),x,y))
+
+fn drag(m: Model, a: Contact, x: Float64, y: Float64) -> Model
+{
+    let dx = sub(x, Contact_x(a));
+    let dy = sub(y, Contact_y(a));
+    let action = if Contact_pan(a)
+    {
+        Slide(dx, dy)
+    }
+    else
+    {
+        Rotate(dx, dy)
+    };
+    with_Model_gesture(update(m, action), One(point(a, x, y)))
+}
+
+fn span(a: Contact, b: Contact) -> Float64
+{
+    let x = sub(Contact_x(a), Contact_x(b));
+    let y = sub(Contact_y(a), Contact_y(b));
+    sqrt(add(mul(x, x), mul(y, y)))
+}
+
+fn mean(a: Float64, b: Float64) -> Float64
+{
+    div(add(a, b), f(2))
+}
+
+fn pinch(m: Model, a: Contact, b: Contact, x: Float64, y: Float64) -> Model
+{
+    let next = point(a, x, y);
+    let old = span(a, b);
+    let now = span(next, b);
+    let ratio = if lt(f(0), old) && lt(f(0), now)
+    {
+        div(now, old)
+    }
+    else
+    {
+        f(1)
+    };
+    let dx = div(sub(x, Contact_x(a)), f(2));
+    let dy = div(sub(y, Contact_y(a)), f(2));
+    let moved = update(m, Slide(dx, dy));
+    let scaled = update(
+        moved,
+        Pinch(ratio, mean(x, Contact_x(b)), mean(y, Contact_y(b)))
+    );
+    with_Model_gesture(scaled, Pair(next, b))
+}
+
+fn move(m: Model, id: Int, x: Float64, y: Float64) -> Model
+{
+    cases(
+        Model_gesture(m),
+        Free(), m,
+        One(a), if Contact_id(a) == id
+        {
+            drag(m, a, x, y)
+        }
+        else
+        {
+            m
+        },
+        Pair(b, c), if Contact_id(b) == id
+        {
+            pinch(m, b, c, x, y)
+        }
+        else
+        {
+            if Contact_id(c) == id
+            {
+                pinch(m, c, b, x, y)
+            }
+            else
+            {
+                m
+            }
+        }
+    )
+}
+
+fn scroll(
+    m: Model,
+    delta: Float64,
+    mode: Int,
+    trackpad: Bool,
+    x: Float64,
+    y: Float64
+) -> Model
+{
+    let lines = if mode == 1
+    {
+        16
+    }
+    else
+    {
+        if mode == 2
+        {
+            100
+        }
+        else
+        {
+            1
+        }
+    };
+    let k = if trackpad
+    {
+        10
+    }
+    else
+    {
+        1
+    };
+    update(m, Wheel(mul(delta, f(lines * k)), x, y))
 }

@@ -1,0 +1,75 @@
+module VectorTable
+
+import AtlasVectors (
+    Vectors,
+    pathFor
+)
+import Assets (
+    Request,
+    fetchText,
+    current,
+    ready,
+    rowCount,
+    release
+)
+import Browser (
+    Float64
+)
+import DOM (
+    canvas
+)
+import CanvasPaths (
+    Path,
+    releasePath
+)
+import SurveyCanvas (
+    surface,
+    clearAt,
+    pixel,
+    report
+)
+import VectorRegression (
+    basis,
+    trace
+)
+
+export
+    main,
+    event
+
+fn main() -> Bool
+{
+    Request_generation(fetchText("survey", "/survey.json")) > 0
+}
+
+fn multipart(r: Request) -> Bool
+{
+    let e = surface();
+    let c = canvas(e);
+    let v = basis(e, r, false, 0);
+    let p = pathFor(v, 0, 3);
+    let drawn = trace(c, v, p, 200, 200) && pixel(c, 292, 260, 0, 51, 221)
+        && clearAt(c, 265, 200);
+    let repeat = Path_handle(p) == Path_handle(pathFor(v, 0, 3));
+    let flat = basis(e, r, true, 0);
+    let plane = pathFor(flat, 0, 3);
+    let separate = Path_handle(plane) != Path_handle(p)
+        && trace(c, flat, plane, 200, 200) && pixel(c, 304, 260, 0, 51, 221);
+    let rotated = basis(e, r, false, 30000000);
+    let changed = pathFor(rotated, 0, 3);
+    let moved = Path_handle(changed) != Path_handle(p)
+        && trace(c, rotated, changed, 200, 260) && clearAt(c, 292, 260);
+    let partial = pathFor(rotated, 0, 2);
+    let shorter = Path_handle(partial) != Path_handle(changed)
+        && trace(c, rotated, partial, 80, 200) && clearAt(c, 200, 260);
+    releasePath(plane) && releasePath(partial) && drawn && repeat && separate
+        && moved && shorter
+}
+
+fn event(kind: Text, id: Text, x: Float64, y: Float64, value: Text) -> Bool
+{
+    let r = current(id);
+    let ok = kind == "asset" && id == "survey" && ready(r) && rowCount(r) == 3
+        && multipart(r);
+    report("Multipart", release(r) && ok)
+}

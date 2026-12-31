@@ -1,8 +1,31 @@
 fn main(site: Int, delta: Int) -> Int
-    requires { site >= 0 && site < 3 }
-    requires { delta >= -1 && delta <= 1 }
-    ensures { result >= 0 && result < 3 }
+    requires
+    {
+        site >= 0 && site < 3
+    }
+    requires
+    {
+        delta >= -1 && delta <= 1
+    }
+    ensures
+    {
+        result >= 0 && result < 3
+    }
 {
     let next = site + delta;
-    if next < 0 { 2 } else { if next > 2 { 0 } else { next } }
+    if next < 0
+    {
+        2
+    }
+    else
+    {
+        if next > 2
+        {
+            0
+        }
+        else
+        {
+            next
+        }
+    }
 }

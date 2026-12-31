@@ -1,0 +1,167 @@
+unit atlas.layers
+
+handle Catalog
+type Kind is one of Relief Contours Topology Borders Regions Places Sites Roads LocalRoads Overlay end type
+type Layer is a record
+{
+  id of type Text
+  label of type Text
+  kind of type Kind
+  visible of type Bool
+}
+end type
+
+empty of type () -> Catalog
+inject of type Catalog -> Layer -> Catalog
+remove of type Catalog -> Text -> Catalog
+select of type Catalog -> Text -> Catalog
+step of type Catalog -> Int16 -> Catalog
+toggle of type Catalog -> Text -> Catalog
+current of type Catalog -> Text
+entries of type Catalog -> List Layer
+
+function firstLayer (kind of type Kind) -> Layer is
+  Layer "base" "Base" kind true
+end function
+
+function secondLayer (kind of type Kind) -> Layer is
+  Layer "detail" "Detail" kind false
+end function
+
+law "|Every kind accepts two independent datasets in insertion order| is
+  definition:
+    for all (kind of type Kind) =>
+      let layers = inject (inject (empty ()) (firstLayer kind)) (secondLayer kind) in
+        entries layers = [firstLayer kind, secondLayer kind] and current layers = "base"
+      end let
+    end for all
+  end definition
+end law
+
+law "|Navigating to the other topology preserves both datasets| is
+  definition:
+    let layers = inject (inject (empty ()) (firstLayer Topology)) (secondLayer Topology) in
+      current (step layers 1) = "detail" and current (step layers -1) = "detail"
+      and current (step (select layers "detail") 1) = "base"
+      and entries (select layers "detail") = entries layers
+    end let
+  end definition
+end law
+
+law "|Navigation in either direction wraps without changing visibility or order| is
+  definition:
+    for all (kind of type Kind) (distance of type Int16) =>
+      let layers = inject (inject (empty ()) (firstLayer kind)) (secondLayer kind) in
+        let moved = step layers distance in
+          current moved = if prelude.rem distance 2 = 0 then "base" else "detail" end if
+          and entries moved = entries layers
+        end let
+      end let
+    end for all
+  end definition
+end law
+
+law "|Toggling one dataset never toggles another of the same kind| is
+  definition:
+    for all (kind of type Kind) =>
+      let layers = inject (inject (empty ()) (firstLayer kind)) (secondLayer kind) in
+        let shown = toggle layers "detail" in
+          entries shown = [firstLayer kind, Layer "detail" "Detail" kind true]
+          and entries (toggle shown "detail") = entries layers and current shown = "base"
+        end let
+      end let
+    end for all
+  end definition
+end law
+
+law "|A duplicate or empty ID cannot replace a layer or change selection| is
+  definition:
+    for all (kind of type Kind) =>
+      let layers = select (inject (inject (empty ()) (firstLayer kind)) (secondLayer kind)) "detail" in
+        let changed = inject (inject layers (Layer "base" "Changed" Overlay false))
+          (Layer "" "Unnamed" kind true) in
+          current changed = "detail" and entries changed = entries layers
+        end let
+      end let
+    end for all
+  end definition
+end law
+
+law "|Removing a selected topology chooses its successor and preserves unrelated layers| is
+  definition:
+    let layers = inject (inject (inject (empty ()) (firstLayer Topology)) (secondLayer Topology)) (Layer "road" "Road" Roads true) in
+      let remaining = remove (select layers "detail") "detail" in
+        current remaining = "road" and entries remaining = [firstLayer Topology, Layer "road" "Road" Roads true]
+        and current (remove remaining "base") = "road"
+        and current (remove (remove remaining "base") "road") = ""
+      end let
+    end let
+  end definition
+end law
+
+handle Scene
+type View is a record
+{
+  selected of type Text
+  showing of type Bool
+  count of type Int32
+  index of type Int32
+  name of type Text
+  longitude of type Int32
+  latitude of type Int32
+  zoom of type Int32
+}
+end type
+
+scene of type Kind -> Int16 -> Scene
+activate of type Scene -> Text -> Scene
+navigate of type Scene -> Int16 -> Scene
+dateAt of type Scene -> Int16 -> Scene
+view of type Scene -> View
+
+law "|A fresh selection can visit a hidden injected layer and follow its features in both directions| is
+  definition:
+    for all (kind of type Kind) (date of type Int16) =>
+      let selected = activate (scene kind date) "detail" in
+        let first = navigate selected 1 in
+          view selected = View "detail" false 2 -1 "" 0 0 0
+            and view first = View "detail" true 2 0 "Start" 11 12 4
+            and view (navigate first -1) = View "detail" true 2 1 "End" 21 22 7
+            and view (navigate (navigate first 1) 1) = view first
+        end let
+      end let
+    end for all
+  end definition
+end law
+
+law "|Changing date clears the old snapshot and reloads the dated topology| is
+  definition:
+    let original = scene Topology 5 in
+      let next = dateAt (navigate (activate original "detail") 1) 9 in
+        view (navigate original 1) = View "base" true 1 0 "Dated" 5 0 3
+          and view next = View "detail" true 0 -1 "" 0 0 0
+          and view (navigate (activate next "base") 1) = View "base" true 1 0 "Dated" 9 0 3
+      end let
+    end let
+  end definition
+end law
+
+refresh of type Scene -> Scene -> Text -> Scene
+
+law "|Returning to a date rejects stale replies but accepts a fresh snapshot of every kind| is
+  definition:
+    for all (kind of type Kind) =>
+      let original = activate (scene kind 5) "detail" in
+        let returned = dateAt (dateAt original 9) 5 in
+          let fresh = refresh returned returned "detail" in
+            view (refresh returned original "detail") = View "detail" false 0 -1 "" 0 0 0
+              and view (navigate fresh 1) = View "detail" true 1 0 "New" 31 32 8
+              and view (navigate (activate (refresh fresh fresh "base") "base") 1) = View "base" true 1 0 "Dated" 5 0 3
+          end let
+        end let
+      end let
+    end for all
+  end definition
+end law
+
+end unit

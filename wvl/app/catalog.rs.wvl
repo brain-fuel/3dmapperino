@@ -1,0 +1,378 @@
+module AtlasCatalog
+
+import AtlasLayers (
+    Catalog,
+    Entry,
+    Kind,
+    current,
+    enabled
+)
+import AtlasDeck (
+    command
+)
+import AtlasFeatures (
+    Scene,
+    Source,
+    Point,
+    Features,
+    Edges,
+    Feature,
+    blank,
+    attach,
+    show,
+    activate,
+    changeDate,
+    color,
+    cycle,
+    count,
+    focus
+)
+import atlas (
+    Atlas,
+    Position,
+    Camera,
+    Layers,
+    roadName,
+    road
+)
+import AtlasLines (
+    borders,
+    roads
+)
+import Cartography (
+    Boundaries,
+    Boundary,
+    Routes,
+    Route
+)
+import SharedBorders (
+    topology,
+    divided
+)
+import AtlasTerritory (
+    nameOf
+)
+import AtlasLayout (
+    Region,
+    region,
+    regionCount
+)
+import AtlasDecode (
+    integer
+)
+import LayerPlaces (
+    placeFeatures,
+    studies
+)
+
+export
+    defaults,
+    relief,
+    heights,
+    syncScene,
+    isNative,
+    sceneCamera,
+    navigate,
+    isControl,
+    switch,
+    nativeVisible
+
+fn pin(label: Text, x: Int, y: Int, zoom: Int) -> Feature
+{
+    Feature(label, Point(x, y), zoom, Edges_empty())
+}
+
+fn anchors(xs: Boundaries, i: Int, out: Features) -> Features
+{
+    if i == Boundaries_len(xs)
+    {
+        out
+    }
+    else
+    {
+        anchors(xs, i + 1, Features_push(out, anchor(Boundaries_get(xs, i))))
+    }
+}
+
+fn anchor(b: Boundary) -> Feature
+{
+    pin(
+        nameOf(Boundary_id(b)),
+        Boundary_longitude(b) * 100,
+        Boundary_latitude(b) * 100,
+        5900000000
+    )
+}
+
+fn kingdoms(date: Int) -> Features
+{
+    anchors(borders(date), 0, Features_empty())
+}
+
+fn geographyPoint(r: Region) -> Feature
+{
+    pin(
+        Region_name(r),
+        Region_longitude(r) / 1000,
+        Region_latitude(r) / 1000,
+        Region_low(r) + 250000000
+    )
+}
+
+fn geographic(i: Int, out: Features) -> Features
+{
+    if i == regionCount()
+    {
+        out
+    }
+    else
+    {
+        geographic(i + 1, Features_push(out, geographyPoint(region(i))))
+    }
+}
+
+fn geography(date: Int) -> Features
+{
+    geographic(0, Features_empty())
+}
+
+fn roadPoint(r: Route) -> Feature
+{
+    let s = Route_line(r);
+    let k = text_len(s) / 24 * 12;
+    let label = roadName(road(Route_legend(r), Route_part(r)));
+    pin(
+        label,
+        integer(text_slice(s, k, k + 6)) * 100,
+        integer(text_slice(s, k + 6, k + 12)) * 100,
+        6150000000
+    )
+}
+
+fn routes(xs: Routes, i: Int, local: Bool, out: Features) -> Features
+{
+    if i == Routes_len(xs)
+    {
+        out
+    }
+    else
+    {
+        routes(
+            xs,
+            i + 1,
+            local,
+            if (Route_legend(Routes_get(xs, i)) == "Regional road") == local
+            {
+                Features_push(out, roadPoint(Routes_get(xs, i)))
+            }
+            else
+            {
+                out
+            }
+        )
+    }
+}
+
+fn highways(date: Int) -> Features
+{
+    routes(roads(), 0, false, Features_empty())
+}
+
+fn localRoads(date: Int) -> Features
+{
+    routes(roads(), 0, true, Features_empty())
+}
+
+fn relief(date: Int) -> Features
+{
+    let world = Features_push(
+        Features_empty(),
+        pin("Globe", 35000000, 27000000, 0)
+    );
+    let east = Features_push(
+        world,
+        pin("Near East", 36000000, 32000000, 2800000000)
+    );
+    Features_push(east, pin("Levant", 35040000, 32010000, 5560000000))
+}
+
+fn heights(date: Int) -> Features
+{
+    let a = Features_push(
+        Features_empty(),
+        pin("Jordan Valley", 35530000, 31870000, 6600000000)
+    );
+    Features_push(a, pin("Jerusalem hills", 35210000, 31770000, 7850000000))
+}
+
+fn defaults(date: Int) -> Scene
+{
+    let base = attach(
+        blank(date),
+        Source(Entry("terrain", "Shaded relief", Relief(), true), "", relief)
+    );
+    let a = attach(
+        base,
+        Source(
+            Entry("contours", "100 m contours", Contours(), false),
+            "",
+            heights
+        )
+    );
+    let b = attach(
+        a,
+        Source(
+            Entry("borders", "Historical borders", Borders(), true),
+            "",
+            kingdoms
+        )
+    );
+    let c = attach(
+        b,
+        Source(
+            Entry("topology", "Topology · current date", Topology(), false),
+            "#006c77",
+            topology
+        )
+    );
+    let d = attach(
+        c,
+        Source(
+            Entry("division", "Topology · 931 BC", Topology(), false),
+            "#95345d",
+            divided
+        )
+    );
+    let e = attach(
+        d,
+        Source(Entry("regions", "Geography", Regions(), true), "", geography)
+    );
+    let g = attach(
+        e,
+        Source(Entry("places", "Places", Places(), true), "", placeFeatures)
+    );
+    let h = attach(
+        g,
+        Source(Entry("sites", "Site studies", Sites(), true), "", studies)
+    );
+    let j = attach(
+        h,
+        Source(Entry("roads", "AD 30 roads", Roads(), true), "", highways)
+    );
+    attach(
+        j,
+        Source(
+            Entry("local", "Regional roads", LocalRoads(), false),
+            "",
+            localRoads
+        )
+    )
+}
+
+fn isNative(id: Text) -> Bool
+{
+    id == "sites" || id == "regions" || id == "places" || id == "contours"
+        || id == "roads" || id == "local" || id == "borders"
+}
+
+fn nativeVisible(s: Scene, key: Text) -> Bool
+{
+    enabled(Scene_catalog(s), key)
+}
+
+fn syncScene(s: Scene, a: Atlas) -> Scene
+{
+    let flags = Atlas_layers(a);
+    let b = show(
+        changeDate(s, Atlas_period(a)),
+        "borders",
+        Layers_borders(flags)
+    );
+    let c = show(b, "regions", Layers_regions(flags));
+    let d = show(c, "places", Layers_places(flags));
+    let e = show(d, "sites", Layers_sites(flags));
+    let g = show(e, "roads", Layers_roads(flags));
+    let h = show(g, "local", Layers_regional(flags));
+    show(h, "contours", Layers_contours(flags))
+}
+
+fn isControl(id: Text) -> Bool
+{
+    id == "previousLayer" || id == "nextLayer" || id == "previousFeature"
+        || id == "nextFeature" || id == "switchLayer"
+}
+
+fn navigate(s: Scene, id: Text) -> Scene
+{
+    if id == "previousLayer" || id == "nextLayer"
+    {
+        cycle(
+            s,
+            if id == "previousLayer"
+            {
+                -1
+            }
+            else
+            {
+                1
+            }
+        )
+    }
+    else
+    {
+        if id == "previousFeature" || id == "nextFeature"
+        {
+            command(
+                s,
+                if id == "previousFeature"
+                {
+                    "back"
+                }
+                else
+                {
+                    "forward"
+                }
+            )
+        }
+        else
+        {
+            switch(
+                s,
+                if id == "switchLayer"
+                {
+                    current(Scene_catalog(s))
+                }
+                else
+                {
+                    id
+                }
+            )
+        }
+    }
+}
+
+fn switch(s: Scene, id: Text) -> Scene
+{
+    if color(s, id) == ""
+    {
+        show(activate(s, id), id, !nativeVisible(s, id))
+    }
+    else
+    {
+        command(s, text_concat("source-", id))
+    }
+}
+
+fn sceneCamera(s: Scene) -> Camera
+    requires
+    {
+        Scene_index(s) >= 0 && Scene_index(s) < count(s)
+    }
+{
+    let item = focus(s);
+    let p = Feature_center(item);
+    Camera(
+        Position(Point_latitudeMicro(p) * 1000, Point_longitudeMicro(p) * 1000),
+        Feature_zoom(item)
+    )
+}

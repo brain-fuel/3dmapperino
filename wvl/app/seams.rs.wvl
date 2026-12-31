@@ -1,0 +1,234 @@
+module SharedBorders
+
+import AtlasFeatures (
+    Point,
+    Edge,
+    Edges,
+    Feature,
+    Features
+)
+import Cartography (
+    Boundary,
+    Boundaries,
+    Lines
+)
+import AtlasTerritory (
+    nameOf
+)
+import AtlasDecode (
+    integer
+)
+import AtlasLines (
+    borders
+)
+
+export
+    shared,
+    topology,
+    divided
+
+type Owners = Map<Text,
+    Text>
+type Groups = Map<Text,
+    Edges>
+type Pairs = Vec<Text>
+
+struct Index
+{
+    owner: Owners,
+    groups: Groups,
+    pairs: Pairs
+}
+
+fn position(s: Text) -> Point
+{
+    Point(
+        integer(text_slice(s, 0, 6)) * 100,
+        integer(text_slice(s, 6, 12)) * 100
+    )
+}
+
+fn connect(s: Index, left: Text, right: Text, a: Text, b: Text) -> Index
+{
+    let pair = text_concat(text_concat(nameOf(left), " · "), nameOf(right));
+    let groups = Index_groups(s);
+    let exists = Groups_has(groups, pair);
+    let prior = if exists
+    {
+        Groups_get(groups, pair)
+    }
+    else
+    {
+        Edges_empty()
+    };
+    let next = Edges_push(prior, Edge(position(a), position(b)));
+    Index(
+        Index_owner(s),
+        Groups_put(groups, pair, next),
+        if exists
+        {
+            Index_pairs(s)
+        }
+        else
+        {
+            Pairs_push(Index_pairs(s), pair)
+        }
+    )
+}
+
+fn edge(s: Index, who: Text, a: Text, b: Text) -> Index
+{
+    let owners = Index_owner(s);
+    let key = if integer(a) < integer(b)
+    {
+        text_concat(a, b)
+    }
+    else
+    {
+        text_concat(b, a)
+    };
+    if a == b
+    {
+        s
+    }
+    else
+    {
+        if !Owners_has(owners, key)
+        {
+            with_Index_owner(s, Owners_put(owners, key, who))
+        }
+        else
+        {
+            if Owners_get(owners, key) == who
+            {
+                s
+            }
+            else
+            {
+                connect(s, Owners_get(owners, key), who, a, b)
+            }
+        }
+    }
+}
+
+fn edges(s: Index, who: Text, r: Text, a: Int, b: Int) -> Index
+{
+    let mid = (a + b) / 2;
+    if a >= b
+    {
+        s
+    }
+    else
+    {
+        if b - a == 1
+        {
+            edge(
+                s,
+                who,
+                text_slice(r, a * 12, b * 12),
+                text_slice(r, b * 12, b * 12 + 12)
+            )
+        }
+        else
+        {
+            edges(edges(s, who, r, a, mid), who, r, mid, b)
+        }
+    }
+}
+
+fn loops(s: Index, who: Text, rs: Lines, i: Int) -> Index
+{
+    if i == Lines_len(rs)
+    {
+        s
+    }
+    else
+    {
+        loops(
+            edges(
+                s,
+                who,
+                Lines_get(rs, i),
+                0,
+                text_len(Lines_get(rs, i)) / 12 - 1
+            ),
+            who,
+            rs,
+            i + 1
+        )
+    }
+}
+
+fn collect(s: Index, areas: Boundaries, i: Int) -> Index
+{
+    if i == Boundaries_len(areas)
+    {
+        s
+    }
+    else
+    {
+        collect(
+            loops(
+                s,
+                Boundary_id(Boundaries_get(areas, i)),
+                Boundary_rings(Boundaries_get(areas, i)),
+                0
+            ),
+            areas,
+            i + 1
+        )
+    }
+}
+
+fn midpoint(e: Edge) -> Point
+{
+    let a = Edge_start(e);
+    let b = Edge_finish(e);
+    Point(
+        (Point_longitudeMicro(a) + Point_longitudeMicro(b)) / 2,
+        (Point_latitudeMicro(a) + Point_latitudeMicro(b)) / 2
+    )
+}
+
+fn feature(s: Index, key: Text) -> Feature
+{
+    let parts = Groups_get(Index_groups(s), key);
+    Feature(
+        key,
+        midpoint(Edges_get(parts, Edges_len(parts) / 2)),
+        6500000000,
+        parts
+    )
+}
+
+fn build(s: Index, i: Int, out: Features) -> Features
+{
+    if i == Pairs_len(Index_pairs(s))
+    {
+        out
+    }
+    else
+    {
+        build(
+            s,
+            i + 1,
+            Features_push(out, feature(s, Pairs_get(Index_pairs(s), i)))
+        )
+    }
+}
+
+fn shared(areas: Boundaries) -> Features
+{
+    let start = Index(Owners_empty(), Groups_empty(), Pairs_empty());
+    build(collect(start, areas, 0), 0, Features_empty())
+}
+
+fn topology(date: Int) -> Features
+{
+    shared(borders(date))
+}
+
+fn divided(date: Int) -> Features
+{
+    topology(4)
+}

@@ -83,6 +83,7 @@ import AtlasCoverage (
 export
     setupRelief,
     drawRelief,
+    drawTerrain,
     loaded,
     enqueue
 
@@ -123,16 +124,15 @@ fn prepare(c: Context, p: Program, i: Int) -> Bool
     let t = texture(c, i, i == 0);
     let stored = setInt(surface(), slot(i), Texture_key(t));
     let empty = uploadRGBA(t, 1, 1, u8New(4), false);
-    integer(p, Samplers_get(samplers(), i), i) && (i == 5 || prepare(c, p, i + 1))
+    integer(p, Samplers_get(samplers(), i), i)
+        && (i == 5 || prepare(c, p, i + 1))
 }
 
 fn install(c: Context, p: Program) -> Bool
 {
-    setInt(surface(), "data-device", Context_id(c)) && setInt(
-        surface(),
-        "data-shader",
-        Program_key(p)
-    ) && activate(p) && prepare(c, p, 0)
+    setInt(surface(), "data-device", Context_id(c))
+        && setInt(surface(), "data-shader", Program_key(p)) && activate(p)
+        && prepare(c, p, 0)
 }
 
 fn setupRelief() -> Bool
@@ -149,15 +149,23 @@ fn levels(i: Int, a: Levels) -> Levels
     }
     else
     {
-        levels(i + 1, Levels_push(a, Level(extent(i), quality(i), i >= 2 && quality(i + 2) >= 0)))
+        levels(
+            i + 1,
+            Levels_push(
+                a,
+                Level(extent(i), quality(i), i >= 2 && quality(i + 2) >= 0)
+            )
+        )
     }
 }
 
 fn request(id: Text, r: Request) -> Bool
 {
     let e = create("img");
-    let attrs = setAttr(e, "id", id) && setAttr(e, "alt", "") && setStyle(e, "display", "none");
-    let info = setInt(e, "data-slot", Request_slot(r)) && setInt(e, "data-q", Request_quality(r));
+    let attrs = setAttr(e, "id", id) && setAttr(e, "alt", "")
+        && setStyle(e, "display", "none");
+    let info = setInt(e, "data-slot", Request_slot(r))
+        && setInt(e, "data-q", Request_quality(r));
     let hook = on(e, "load");
     let error = on(e, "error");
     append(find("app"), e) && setAttr(e, "src", filename(r))
@@ -165,7 +173,10 @@ fn request(id: Text, r: Request) -> Bool
 
 fn schedule(r: Request) -> Bool
 {
-    let id = text_concat("tile", decimal(Request_slot(r) * 10 + Request_quality(r)));
+    let id = text_concat(
+        "tile",
+        decimal(Request_slot(r) * 10 + Request_quality(r))
+    );
     exists(find(id)) || request(id, r)
 }
 
@@ -195,11 +206,8 @@ fn loaded(id: Text) -> Bool
     let e = find(id);
     let i = getInt(e, "data-slot", -1);
     let q = getInt(e, "data-q", -1);
-    i >= 0 && preferred(quality(i), q) && uploadImage(image(i), id, true) && setInt(
-        surface(),
-        key(i),
-        q
-    )
+    i >= 0 && preferred(quality(i), q) && uploadImage(image(i), id, true)
+        && setInt(surface(), key(i), q)
 }
 
 fn blend(i: Int, z: Int) -> Float64
@@ -216,19 +224,27 @@ fn blend(i: Int, z: Int) -> Float64
 
 fn setUniforms(p: Program, u: Bindings, z: Int) -> Bool
 {
-    float1(p, "r", Bindings_radius(u)) && float1(p, "lon", Bindings_longitude(u)) && float1(
+    float1(p, "r", Bindings_radius(u))
+        && float1(p, "lon", Bindings_longitude(u))
+        && float1(p, "c", Bindings_cosine(u))
+        && float1(p, "s", Bindings_sine(u))
+        && float2(p, "contour", Bindings_hills(u), Bindings_detail(u))
+        && float4(
         p,
-        "c",
-        Bindings_cosine(u)
-    ) && float1(p, "s", Bindings_sine(u)) && float2(
-        p,
-        "contour",
-        Bindings_hills(u),
-        Bindings_detail(u)
-    ) && float4(p, "activeMap", blend(0, z), blend(1, z), blend(2, z), blend(3, z))
+        "activeMap",
+        blend(0, z),
+        blend(1, z),
+        blend(2, z),
+        blend(3, z)
+    )
 }
 
 fn drawRelief(m: MapModel) -> Bool
+{
+    drawTerrain(m, true)
+}
+
+fn drawTerrain(m: MapModel, relief: Bool) -> Bool
 {
     let c = gpu();
     let p = Program(Context_id(c), getInt(surface(), "data-shader", 0));
@@ -237,10 +253,20 @@ fn drawRelief(m: MapModel) -> Bool
     let state = MapModel_state(m);
     let lines = Layers_contours(Atlas_layers(state));
     let u = uniforms(viewFrame(m), w, lines, quality(4) >= 0, quality(5) >= 0);
-    ready(c) && enqueue(m, false) && viewport(c, 0, 0, w, h) && activate(p) && float2(
+    ready(c) && enqueue(m, false) && viewport(c, 0, 0, w, h) && activate(p)
+        && float2(p, "size", f(w), f(h)) && float1(
         p,
-        "size",
-        f(w),
-        f(h)
-    ) && setUniforms(p, u, Camera_zoom(Atlas_camera(state))) && draw(c, Triangles(), 0, 3, 1)
+        "shading",
+        f(
+            if relief
+            {
+                1
+            }
+            else
+            {
+                0
+            }
+        )
+    ) && setUniforms(p, u, Camera_zoom(Atlas_camera(state)))
+        && draw(c, Triangles(), 0, 3, 1)
 }

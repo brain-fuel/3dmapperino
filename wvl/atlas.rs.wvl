@@ -1,119 +1,515 @@
 module atlas
-export Camera, Position, Measure, Selection, Layer, Layers, Atlas, Action, initial, update, cycle, siteId, Road, road, roadName, roadInk, visibleRoad, Era, era, stops, Site, site, visiblePlace, paint, regionName, isKingdom, extent, zoomFor, bounded, focusZoom, detailLevel, labelZoom, roadDescription, heightMetres, estimateAnchor
+
+export
+    Camera,
+    Position,
+    Measure,
+    Selection,
+    Layer,
+    Layers,
+    Atlas,
+    Action,
+    initial,
+    update,
+    cycle,
+    siteId,
+    Road,
+    road,
+    roadName,
+    roadInk,
+    visibleRoad,
+    Era,
+    era,
+    stops,
+    Site,
+    site,
+    visiblePlace,
+    paint,
+    regionName,
+    isKingdom,
+    extent,
+    zoomFor,
+    bounded,
+    focusZoom,
+    detailLevel,
+    labelZoom,
+    roadDescription,
+    heightMetres,
+    estimateAnchor
 
 // Angles and logarithmic zoom use billionths at the graphics boundary.
-struct Position { latitude: Int, longitude: Int }
-struct Camera { center: Position, zoom: Int }
-enum Measure { Inactive, Waiting, From(start: Position), Between(start: Position, finish: Position) }
-enum Road { ViaMaris, International, Regional }
-enum Selection { Nothing, Place(id: Text), Way(route: Road) }
-enum Layer { Borders, Places, Regions, Contours, Sites, Roads, LocalRoads }
-struct Layers { borders: Bool, places: Bool, regions: Bool, contours: Bool, sites: Bool, roads: Bool, regional: Bool }
-struct Atlas { camera: Camera, period: Int, compare: Int, selected: Selection, site: Int, open: Bool, measure: Measure, layers: Layers }
-enum Action { Move(to: Camera), Date(index: Int), Compare(index: Int), Toggle(layer: Layer), Inspect(id: Text), Trace(route: Road), Cycle(delta: Int), Enter, Back, Clear, MeasureDistance, Mark(at: Position), Land, Globe }
-struct Era { year: Int, label: Text }
-struct Site { id: Text, title: Text, citation: Text, basis: Text, link: Text, note: Text }
-
-fn stops() -> Int { 9 }
-fn era(i: Int) -> Era requires { i >= 0 && i < stops() } {
-    if i == 0 { Era(-1399, "Tribal allotments") }
-    else { if i == 1 { Era(-1011, "David at Hebron") }
-    else { if i == 2 { Era(-996, "David’s kingdom") }
-    else { if i == 3 { Era(-948, "Solomon’s reign") }
-    else { if i == 4 { Era(-931, "Kingdom divided") }
-    else { if i == 5 { Era(-853, "Ahab’s death") }
-    else { if i == 6 { Era(-586, "Fall of Jerusalem") }
-    else { if i == 7 { Era(-1, "Herod’s kingdom") }
-    else { Era(30, "Ministry of Jesus") } } } } } } } }
+struct Position
+{
+    latitude: Int,
+    longitude: Int
 }
 
-fn site(i: Int) -> Site requires { i >= 0 && i < 3 } {
-    if i == 0 {
-        Site("jerusalem", "Solomon’s Temple", "1 Kings 6–7", "Textual reconstruction", "1KI/6",
-            "The sanctuary follows the 60 × 20 × 30 cubits of 1 Kings 6. The porch and bronze pillars draw on chapters 6–7. The court, finishes and exact siting are interpretive.")
-    } else { if i == 1 {
-        Site("shiloh", "The Tabernacle", "Exodus 26–27", "Textual reconstruction", "EXO/26",
-            "A 100 × 50 cubit court surrounds the tent. Joshua 18:1 associates the tent of meeting with Shiloh. The marker identifies the settlement. The precise footprint, coverings and colors are conjectural.")
-    } else {
-        Site("megiddo", "Megiddo Gate", "Tel Megiddo", "Excavated plan · schematic", "https://www.parks.org.il/article/megiddo-trip-talk-3/",
-            "Excavations revealed six chambers along the inner gate passage. This diagram illustrates that arrangement. The masonry, dimensions and wall heights are illustrative. The gate’s date is debated.")
-    } }
+struct Camera
+{
+    center: Position,
+    zoom: Int
 }
-fn siteId(i: Int) -> Text { Site_id(site(i)) }
-fn siteIndex(id: Text) -> Int {
-    if id == siteId(0) { 0 } else { if id == siteId(1) { 1 } else { if id == siteId(2) { 2 } else { -1 } } }
+
+enum Measure
+{
+    Inactive,
+    Waiting,
+    From(start: Position),
+    Between(start: Position, finish: Position)
 }
-fn cycle(i: Int, change: Int) -> Int { (i + 3 + change % 3) % 3 }
-fn extent(world: Bool) -> Camera {
-    if world { Camera(Position(27000000000, 35000000000), 0) }
-    else { Camera(Position(32010000000, 35040000000), 5560000000) }
+
+enum Road
+{
+    ViaMaris,
+    International,
+    Regional
 }
-fn clamp(x: Int, low: Int, high: Int) -> Int {
-    if x < low { low } else { if x > high { high } else { x } }
+
+enum Selection
+{
+    Nothing,
+    Place(id: Text),
+    Way(route: Road)
 }
-fn bounded(cam: Camera) -> Camera {
+
+enum Layer
+{
+    Borders,
+    Places,
+    Regions,
+    Contours,
+    Sites,
+    Roads,
+    LocalRoads
+}
+
+struct Layers
+{
+    borders: Bool,
+    places: Bool,
+    regions: Bool,
+    contours: Bool,
+    sites: Bool,
+    roads: Bool,
+    regional: Bool
+}
+
+struct Atlas
+{
+    camera: Camera,
+    period: Int,
+    compare: Int,
+    selected: Selection,
+    site: Int,
+    open: Bool,
+    measure: Measure,
+    layers: Layers
+}
+
+enum Action
+{
+    Move(to: Camera),
+    Date(index: Int),
+    Compare(index: Int),
+    Toggle(layer: Layer),
+    Inspect(id: Text),
+    Trace(route: Road),
+    Cycle(delta: Int),
+    Enter,
+    Back,
+    Clear,
+    MeasureDistance,
+    Mark(at: Position),
+    Land,
+    Globe
+}
+
+struct Era
+{
+    year: Int,
+    label: Text
+}
+
+struct Site
+{
+    id: Text,
+    title: Text,
+    citation: Text,
+    basis: Text,
+    link: Text,
+    note: Text
+}
+
+fn stops() -> Int
+{
+    9
+}
+
+fn era(i: Int) -> Era
+    requires
+    {
+        i >= 0 && i < stops()
+    }
+{
+    if i == 0
+    {
+        Era(-1399, "Tribal allotments")
+    }
+    else
+    {
+        if i == 1
+        {
+            Era(-1011, "David at Hebron")
+        }
+        else
+        {
+            if i == 2
+            {
+                Era(-996, "David’s kingdom")
+            }
+            else
+            {
+                if i == 3
+                {
+                    Era(-948, "Solomon’s reign")
+                }
+                else
+                {
+                    if i == 4
+                    {
+                        Era(-931, "Kingdom divided")
+                    }
+                    else
+                    {
+                        if i == 5
+                        {
+                            Era(-853, "Ahab’s death")
+                        }
+                        else
+                        {
+                            if i == 6
+                            {
+                                Era(-586, "Fall of Jerusalem")
+                            }
+                            else
+                            {
+                                if i == 7
+                                {
+                                    Era(-1, "Herod’s kingdom")
+                                }
+                                else
+                                {
+                                    Era(30, "Ministry of Jesus")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn site(i: Int) -> Site
+    requires
+    {
+        i >= 0 && i < 3
+    }
+{
+    if i == 0
+    {
+        Site(
+            "jerusalem",
+            "Solomon’s Temple",
+            "1 Kings 6–7",
+            "Textual reconstruction",
+            "1KI/6",
+            "The sanctuary follows the 60 × 20 × 30 cubits of 1 Kings 6. The\
+| porch and bronze pillars draw on chapters 6–7. The court, finishes and exact\
+| siting are interpretive."
+        )
+    }
+    else
+    {
+        if i == 1
+        {
+            Site(
+                "shiloh",
+                "The Tabernacle",
+                "Exodus 26–27",
+                "Textual reconstruction",
+                "EXO/26",
+                "A 100 × 50 cubit court surrounds the tent. Joshua 18:1\
+| associates the tent of meeting with Shiloh. The marker identifies the\
+| settlement. The precise footprint, coverings and colors are conjectural."
+            )
+        }
+        else
+        {
+            Site(
+                "megiddo",
+                "Megiddo Gate",
+                "Tel Megiddo",
+                "Excavated plan · schematic",
+                "https://www.parks.org.il/article/megiddo-trip-talk-3/",
+                "Excavations revealed six chambers along the inner gate\
+| passage. This diagram illustrates that arrangement. The masonry, dimensions\
+| and wall heights are illustrative. The gate’s date is debated."
+            )
+        }
+    }
+}
+
+fn siteId(i: Int) -> Text
+{
+    Site_id(site(i))
+}
+
+fn siteIndex(id: Text) -> Int
+{
+    if id == siteId(0)
+    {
+        0
+    }
+    else
+    {
+        if id == siteId(1)
+        {
+            1
+        }
+        else
+        {
+            if id == siteId(2)
+            {
+                2
+            }
+            else
+            {
+                -1
+            }
+        }
+    }
+}
+
+fn cycle(i: Int, change: Int) -> Int
+{
+    (i + 3 + change % 3) % 3
+}
+
+fn extent(world: Bool) -> Camera
+{
+    if world
+    {
+        Camera(Position(27000000000, 35000000000), 0)
+    }
+    else
+    {
+        Camera(Position(32010000000, 35040000000), 5560000000)
+    }
+}
+
+fn clamp(x: Int, low: Int, high: Int) -> Int
+{
+    if x < low
+    {
+        low
+    }
+    else
+    {
+        if x > high
+        {
+            high
+        }
+        else
+        {
+            x
+        }
+    }
+}
+
+fn bounded(cam: Camera) -> Camera
+{
     let location = Camera_center(cam);
     let lon = Position_longitude(location) % 360000000000;
     let wrapped = (lon + 540000000000) % 360000000000 - 180000000000;
     let lat = clamp(Position_latitude(location), -89990000000, 89990000000);
     Camera(Position(lat, wrapped), clamp(Camera_zoom(cam), 0, 9600000000))
 }
-fn labelZoom(cam: Camera) -> Int { Camera_zoom(cam) / 10000000 }
-fn focusZoom(tier: Int) -> Int { if tier == 4 { 7650000000 } else { 5950000000 } }
-fn detailLevel(i: Int) -> Int requires { i >= 0 && i < 4 } {
-    if i == 0 { 0 } else { if i == 1 { 110 } else { if i == 2 { 365 } else { 690 } } }
+
+fn labelZoom(cam: Camera) -> Int
+{
+    Camera_zoom(cam) / 10000000
 }
-fn heightMetres(value: Int) -> Int requires { value > 0 && value < 256 } {
+
+fn focusZoom(tier: Int) -> Int
+{
+    if tier == 4
+    {
+        7650000000
+    }
+    else
+    {
+        5950000000
+    }
+}
+
+fn detailLevel(i: Int) -> Int
+    requires
+    {
+        i >= 0 && i < 4
+    }
+{
+    if i == 0
+    {
+        0
+    }
+    else
+    {
+        if i == 1
+        {
+            110
+        }
+        else
+        {
+            if i == 2
+            {
+                365
+            }
+            else
+            {
+                690
+            }
+        }
+    }
+}
+
+fn heightMetres(value: Int) -> Int
+    requires
+    {
+        value > 0 && value < 256
+    }
+{
     (value - 50) * 10
 }
-fn initial() -> Atlas {
-    Atlas(extent(false), 5, -1, Place(siteId(0)), 0, false, Inactive(), Layers(true, true, true, false, true, true, false))
+
+fn initial() -> Atlas
+{
+    Atlas(
+        extent(false),
+        5,
+        -1,
+        Place(siteId(0)),
+        0,
+        false,
+        Inactive(),
+        Layers(true, true, true, false, true, true, false)
+    )
 }
-fn change(flags: Layers, layer: Layer) -> Layers {
-    cases(layer,
+
+fn change(flags: Layers, layer: Layer) -> Layers
+{
+    cases(
+        layer,
         Borders(), with_Layers_borders(flags, !Layers_borders(flags)),
         Places(), with_Layers_places(flags, !Layers_places(flags)),
         Regions(), with_Layers_regions(flags, !Layers_regions(flags)),
         Contours(), with_Layers_contours(flags, !Layers_contours(flags)),
         Sites(), with_Layers_sites(flags, !Layers_sites(flags)),
         Roads(), with_Layers_roads(flags, !Layers_roads(flags)),
-        LocalRoads(), with_Layers_regional(flags, !Layers_regional(flags)))
+        LocalRoads(), with_Layers_regional(flags, !Layers_regional(flags))
+    )
 }
-fn visibleRoad(flags: Layers, r: Road) -> Bool {
+
+fn visibleRoad(flags: Layers, r: Road) -> Bool
+{
     Layers_roads(flags) && cases(r, Regional(), Layers_regional(flags), _, true)
 }
-fn toggle(m: Atlas, layer: Layer) -> Atlas {
+
+fn toggle(m: Atlas, layer: Layer) -> Atlas
+{
     let flags = change(Atlas_layers(m), layer);
-    let hide = cases(Atlas_selected(m),
+    let hide = cases(
+        Atlas_selected(m),
         Place(id), !Layers_sites(flags) && siteIndex(id) >= 0,
         Way(r), !visibleRoad(flags, r),
-        Nothing(), false);
+        Nothing(), false
+    );
     let updated = with_Atlas_layers(m, flags);
-    if hide { with_Atlas_selected(updated, Nothing()) } else { updated }
+    if hide
+    {
+        with_Atlas_selected(updated, Nothing())
+    }
+    else
+    {
+        updated
+    }
 }
-fn select(m: Atlas, s: Selection) -> Atlas {
+
+fn select(m: Atlas, s: Selection) -> Atlas
+{
     with_Atlas_selected(with_Atlas_measure(m, Inactive()), s)
 }
-fn inspect(m: Atlas, id: Text) -> Atlas {
+
+fn inspect(m: Atlas, id: Text) -> Atlas
+{
     let i = siteIndex(id);
     let chosen = select(m, Place(id));
-    if i < 0 { chosen } else { with_Atlas_site(chosen, i) }
+    if i < 0
+    {
+        chosen
+    }
+    else
+    {
+        with_Atlas_site(chosen, i)
+    }
 }
-fn trace(m: Atlas, r: Road) -> Atlas {
+
+fn trace(m: Atlas, r: Road) -> Atlas
+{
     let f = with_Layers_roads(Atlas_layers(m), true);
     let flags = cases(r, Regional(), with_Layers_regional(f, true), _, f);
     select(with_Atlas_layers(m, flags), Way(r))
 }
-fn reset(m: Atlas, world: Bool) -> Atlas {
-    let site = if world { Atlas_site(m) } else { 0 };
-    let s = if world || !Layers_sites(Atlas_layers(m)) { Nothing() } else { Place(siteId(0)) };
-    Atlas(extent(world), Atlas_period(m), Atlas_compare(m), s, site, false, Inactive(), Atlas_layers(m))
+
+fn reset(m: Atlas, world: Bool) -> Atlas
+{
+    let site = if world
+    {
+        Atlas_site(m)
+    }
+    else
+    {
+        0
+    };
+    let s = if world || !Layers_sites(Atlas_layers(m))
+    {
+        Nothing()
+    }
+    else
+    {
+        Place(siteId(0))
+    };
+    Atlas(
+        extent(world),
+        Atlas_period(m),
+        Atlas_compare(m),
+        s,
+        site,
+        false,
+        Inactive(),
+        Atlas_layers(m)
+    )
 }
-fn mark(d: Measure, at: Position) -> Measure {
+
+fn mark(d: Measure, at: Position) -> Measure
+{
     cases(d, Inactive(), Inactive(), From(a), Between(a, at), _, From(at))
 }
-fn update(m: Atlas, action: Action) -> Atlas {
-    cases(action,
+
+fn update(m: Atlas, action: Action) -> Atlas
+{
+    cases(
+        action,
         Move(cam), with_Atlas_camera(m, bounded(cam)),
         Date(i), with_Atlas_period(m, clamp(i, 0, stops() - 1)),
         Compare(i), with_Atlas_compare(m, clamp(i, -1, stops() - 1)),
@@ -124,64 +520,269 @@ fn update(m: Atlas, action: Action) -> Atlas {
         Enter(), with_Atlas_open(inspect(m, siteId(Atlas_site(m))), true),
         Back(), with_Atlas_open(m, false),
         Clear(), with_Atlas_open(select(m, Nothing()), false),
-        MeasureDistance(), with_Atlas_measure(m, cases(Atlas_measure(m), Inactive(), Waiting(), _, Inactive())),
+        MeasureDistance(), with_Atlas_measure(
+            m,
+            cases(Atlas_measure(m), Inactive(), Waiting(), _, Inactive())
+        ),
         Mark(at), with_Atlas_measure(m, mark(Atlas_measure(m), at)),
         Land(), reset(m, false),
-        Globe(), reset(m, true))
+        Globe(), reset(m, true)
+    )
 }
 
 // The index is local to the pinned Biblica 13 International road multipart way.
-// These are the coastal, Megiddo and Galilee branches, not a new line between stops.
-fn road(legend: Text, part: Int) -> Road requires { legend == "International road" || legend == "Regional road" } {
-    if legend == "Regional road" { Regional() }
-    else { if part == 11 || part == 2 || part == 4 || part == 9 || part == 10 || part == 7 { ViaMaris() }
-    else { International() } }
+// These are the coastal, Megiddo and Galilee branches, not a new line between\
+| stops.
+fn road(legend: Text, part: Int) -> Road
+    requires
+    {
+        legend == "International road" || legend == "Regional road"
+    }
+{
+    if legend == "Regional road"
+    {
+        Regional()
+    }
+    else
+    {
+        if part == 11 || part == 2 || part == 4 || part == 9 || part == 10
+            || part == 7
+        {
+            ViaMaris()
+        }
+        else
+        {
+            International()
+        }
+    }
 }
-fn roadName(r: Road) -> Text {
-    cases(r, ViaMaris(), "Via Maris", International(), "International roads", Regional(), "Regional roads")
+
+fn roadName(r: Road) -> Text
+{
+    cases(
+        r,
+        ViaMaris(), "Via Maris",
+        International(), "International roads",
+        Regional(), "Regional roads"
+    )
 }
-fn roadDescription(r: Road) -> Text {
-    cases(r,
-        ViaMaris(), "Coastal plain to Megiddo and Galilee. The traditional name and course are debated.",
-        International(), "Other long-distance routes, including the Transjordan corridor. Gaps follow the source map.",
-        Regional(), "Local connections through the hill country, coastal plain and Jordan Valley.")
+
+fn roadDescription(r: Road) -> Text
+{
+    cases(
+        r,
+        ViaMaris(),
+        "Coastal plain to Megiddo and Galilee. The traditional name and course\
+| are debated.",
+        International(),
+        "Other long-distance routes, including the Transjordan corridor. Gaps\
+| follow the source map.",
+        Regional(),
+        "Local connections through the hill country, coastal plain and Jordan\
+| Valley."
+    )
 }
-fn roadInk(r: Road) -> Text {
-    cases(r, ViaMaris(), "#99411e", International(), "#834928", Regional(), "#795733")
+
+fn roadInk(r: Road) -> Text
+{
+    cases(
+        r,
+        ViaMaris(), "#99411e",
+        International(), "#834928",
+        Regional(), "#795733"
+    )
 }
-fn zoomFor(tier: Int) -> Int {
-    if tier == 0 { 0 } else { if tier == 1 { 250 } else { if tier == 2 { 570 } else { if tier == 3 { 660 } else { 760 } } } }
+
+fn zoomFor(tier: Int) -> Int
+{
+    if tier == 0
+    {
+        0
+    }
+    else
+    {
+        if tier == 1
+        {
+            250
+        }
+        else
+        {
+            if tier == 2
+            {
+                570
+            }
+            else
+            {
+                if tier == 3
+                {
+                    660
+                }
+                else
+                {
+                    760
+                }
+            }
+        }
+    }
 }
-fn visiblePlace(flags: Layers, tier: Int, zoom: Int, site: Int, chosen: Bool) -> Bool {
-    chosen || (Layers_sites(flags) && site >= 0 && zoom > 390) ||
-        (Layers_places(flags) && zoom >= zoomFor(tier) && (site <= 0 || zoom >= 400))
+
+fn visiblePlace(flags: Layers, tier: Int, zoom: Int, site: Int, chosen: Bool) ->
+    Bool
+{
+    chosen || (Layers_sites(flags) && site >= 0 && zoom > 390)
+        || (
+        Layers_places(flags) && zoom >= zoomFor(tier)
+            && (site <= 0 || zoom >= 400)
+    )
 }
-fn isKingdom(i: Int, id: Text) -> Bool {
+
+fn isKingdom(i: Int, id: Text) -> Bool
+{
     (i == 1 || i == 4 || i == 5) && (id == "israel" || id == "judah")
 }
 // Label points are independent of the surveyed or estimated outlines.
-fn estimateAnchor(i: Int, id: Text, fallback: Position) -> Position {
-    if (i == 4 || i == 5) && id == "israel" { Position(32390000000, 35360000000) }
-    else { if (i == 4 || i == 5) && id == "judah" { Position(31390000000, 35010000000) }
-    else { if i == 0 && id == "judah" { Position(31350000000, 34460000000) }
-    else { fallback } } }
+fn estimateAnchor(i: Int, id: Text, fallback: Position) -> Position
+{
+    if (i == 4 || i == 5) && id == "israel"
+    {
+        Position(32390000000, 35360000000)
+    }
+    else
+    {
+        if (i == 4 || i == 5) && id == "judah"
+        {
+            Position(31390000000, 35010000000)
+        }
+        else
+        {
+            if i == 0 && id == "judah"
+            {
+                Position(31350000000, 34460000000)
+            }
+            else
+            {
+                fallback
+            }
+        }
+    }
 }
-fn paint(id: Text) -> Text {
-    if id == "judah" || id == "land-of-judah" { "#8cce8b" }
-    else { if id == "israel" || id == "united-monarchy" || id == "simeon" || id == "issachar" { "#ff9079" }
-    else { if id == "moab" || id == "dan" || id == "zebulun" { "#74b9ec" }
-    else { if id == "ammon" || id == "babylon" || id == "reuben" || id == "naphtali" { "#bc9aed" }
-    else { if id == "edom" || id == "solomons-dominion" || id == "herods-kingdom" || id == "ephraim" || id == "gad" || id == "asher" { "#ffcd4f" }
-    else { if id == "manasseh-east" || id == "manasseh-west" || id == "beyond-jordan-perea" || id == "galilee-1" { "#59cfbf" }
-    else { if id == "benjamin" { "#ec83aa" } else { "" } } } } } } }
+
+fn paint(id: Text) -> Text
+{
+    if id == "judah" || id == "land-of-judah"
+    {
+        "#8cce8b"
+    }
+    else
+    {
+        if id == "israel" || id == "united-monarchy" || id == "simeon"
+            || id == "issachar"
+        {
+            "#ff9079"
+        }
+        else
+        {
+            if id == "moab" || id == "dan" || id == "zebulun"
+            {
+                "#74b9ec"
+            }
+            else
+            {
+                if id == "ammon" || id == "babylon" || id == "reuben"
+                    || id == "naphtali"
+                {
+                    "#bc9aed"
+                }
+                else
+                {
+                    if id == "edom" || id == "solomons-dominion"
+                        || id == "herods-kingdom" || id == "ephraim"
+                        || id == "gad" || id == "asher"
+                    {
+                        "#ffcd4f"
+                    }
+                    else
+                    {
+                        if id == "manasseh-east" || id == "manasseh-west"
+                            || id == "beyond-jordan-perea" || id == "galilee-1"
+                        {
+                            "#59cfbf"
+                        }
+                        else
+                        {
+                            if id == "benjamin"
+                            {
+                                "#ec83aa"
+                            }
+                            else
+                            {
+                                ""
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
-fn regionName(id: Text) -> Text {
-    if id == "united-monarchy" { "United monarchy" }
-    else { if id == "solomons-dominion" { "Solomon’s dominion" }
-    else { if id == "herods-kingdom" { "Herod’s kingdom" }
-    else { if id == "beyond-jordan-perea" { "Perea" }
-    else { if id == "land-of-judah" { "Land of Judah" }
-    else { if id == "manasseh-east" { "East Manasseh" }
-    else { if id == "manasseh-west" { "West Manasseh" }
-    else { if id == "galilee-1" { "Galilee" } else { id } } } } } } } }
+
+fn regionName(id: Text) -> Text
+{
+    if id == "united-monarchy"
+    {
+        "United monarchy"
+    }
+    else
+    {
+        if id == "solomons-dominion"
+        {
+            "Solomon’s dominion"
+        }
+        else
+        {
+            if id == "herods-kingdom"
+            {
+                "Herod’s kingdom"
+            }
+            else
+            {
+                if id == "beyond-jordan-perea"
+                {
+                    "Perea"
+                }
+                else
+                {
+                    if id == "land-of-judah"
+                    {
+                        "Land of Judah"
+                    }
+                    else
+                    {
+                        if id == "manasseh-east"
+                        {
+                            "East Manasseh"
+                        }
+                        else
+                        {
+                            if id == "manasseh-west"
+                            {
+                                "West Manasseh"
+                            }
+                            else
+                            {
+                                if id == "galilee-1"
+                                {
+                                    "Galilee"
+                                }
+                                else
+                                {
+                                    id
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

@@ -34,7 +34,16 @@ fn row(i: Int) -> Entry
             id
         }
     };
-    Entry(id, name, 30000000 + i * 1000, 34000000 + i * 2000, 2, 1, "", Terms_empty())
+    Entry(
+        id,
+        name,
+        30000000 + i * 1000,
+        34000000 + i * 2000,
+        2,
+        1,
+        "",
+        Terms_empty()
+    )
 }
 
 fn range(a: Entries, i: Int, end: Int) -> Entries

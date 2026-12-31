@@ -2,18 +2,37 @@
 
 The [library](../lib/atlas/README.md) and the [application](../wvl/app/page.rs.wvl) ship together in this project. The application uses Wavelet's general browser, encoding and specification APIs. The main and field pages select their own modules in the [manifest](../wavelet.rs.wvl). Both work without a checkout of the Wavelet repository.
 
+## Source format
+
+Use the [pinned tools](../README.md#run-locally). The Wavelet formatter limits each physical source line to 80 characters. A trailing backslash and the vertical bar at the start of the next line join the two lines without inserting a space or newline. This applies inside strings too, including shaders and packed coordinates. The space after a bar belongs to the content. For example, this literal reads `Kingdom of Judah`.
+
+```wvl
+"Kingdom of\
+| Judah"
+```
+
+From the project root, check only tracked sources so the formatter skips installed packages and generated files.
+
+```sh
+git ls-files -z '*.wvl' | xargs -0 wvl format --check
+```
+
+To apply formatting, omit `--check`. The formatter verifies token equivalence and unfolds the physical lines to verify that the logical source round-trips. Run it on any [regenerated Wavelet modules](../scripts/README.md) before comparing them.
+
 ## Check a change
 
-Run these from the project root with Wavelet 0.25.0-beta.3 or a compatible development build. The preview and browser tests use external temporary output directories.
+Run these from the project root with the same Wavelet kit. The preview and browser tests use external temporary output directories.
 
 ```sh
 wvl project . --list
 wvl project . logic
+wvl project . raster
 wvl project . reader
 wvl project . finite
 wvl project . laws
 wvl spec suite tests/lawspec/model.rs.wvl --prove
 wvl project . topology
+wvl project tests/lawspec/layers
 wvl project . planes
 wvl project . browser -- --wait 1200
 wvl project . bindings -- --wait 1600

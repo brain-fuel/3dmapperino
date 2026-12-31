@@ -1,0 +1,159 @@
+module SurveyLayers
+
+import AtlasFeatures (
+    Edge,
+    Edges,
+    Point,
+    Feature,
+    Features
+)
+import Cartography (
+    Boundary,
+    Boundaries,
+    Lines,
+    Route,
+    Routes
+)
+import AtlasTerritory (
+    nameOf
+)
+import atlas (
+    road,
+    roadName
+)
+import AtlasLines (
+    roads,
+    borders
+)
+import AtlasDecode (
+    integer
+)
+
+export
+    outlines,
+    mainRoads,
+    regional
+
+fn vertex(line: Text, i: Int) -> Point
+{
+    let k = i * 12;
+    Point(
+        integer(text_slice(line, k, k + 6)) * 100,
+        integer(text_slice(line, k + 6, k + 12)) * 100
+    )
+}
+
+fn span(line: Text, i: Int, j: Int, out: Edges) -> Edges
+{
+    let middle = (i + j) / 2;
+    if i >= j
+    {
+        out
+    }
+    else
+    {
+        if i == middle
+        {
+            Edges_push(out, Edge(vertex(line, i), vertex(line, j)))
+        }
+        else
+        {
+            span(line, middle, j, span(line, i, middle, out))
+        }
+    }
+}
+
+fn trace(line: Text, out: Edges) -> Edges
+{
+    span(line, 0, text_len(line) / 12 - 1, out)
+}
+
+fn rings(xs: Lines, i: Int, out: Edges) -> Edges
+{
+    if i == Lines_len(xs)
+    {
+        out
+    }
+    else
+    {
+        rings(xs, i + 1, trace(Lines_get(xs, i), out))
+    }
+}
+
+fn outline(b: Boundary) -> Feature
+{
+    let title = nameOf(Boundary_id(b));
+    let label = if Boundary_context(b)
+    {
+        text_concat(title, " · approximate")
+    }
+    else
+    {
+        title
+    };
+    let p = Point(Boundary_longitude(b) * 100, Boundary_latitude(b) * 100);
+    Feature(label, p, 5900000000, rings(Boundary_rings(b), 0, Edges_empty()))
+}
+
+fn areas(xs: Boundaries, i: Int, out: Features) -> Features
+{
+    if i == Boundaries_len(xs)
+    {
+        out
+    }
+    else
+    {
+        areas(xs, i + 1, Features_push(out, outline(Boundaries_get(xs, i))))
+    }
+}
+
+fn outlines(date: Int) -> Features
+{
+    areas(borders(date), 0, Features_empty())
+}
+
+fn route(r: Route) -> Feature
+{
+    let s = Route_line(r);
+    let title = roadName(road(Route_legend(r), Route_part(r)));
+    Feature(
+        title,
+        vertex(s, text_len(s) / 24),
+        6100000000,
+        trace(s, Edges_empty())
+    )
+}
+
+fn append(out: Features, r: Route, local: Bool) -> Features
+{
+    if (Route_legend(r) == "Regional road") == local
+    {
+        Features_push(out, route(r))
+    }
+    else
+    {
+        out
+    }
+}
+
+fn routes(xs: Routes, i: Int, out: Features, local: Bool) -> Features
+{
+    if i == Routes_len(xs)
+    {
+        out
+    }
+    else
+    {
+        routes(xs, i + 1, append(out, Routes_get(xs, i), local), local)
+    }
+}
+
+fn mainRoads(date: Int) -> Features
+{
+    routes(roads(), 0, Features_empty(), false)
+}
+
+fn regional(date: Int) -> Features
+{
+    routes(roads(), 0, Features_empty(), true)
+}

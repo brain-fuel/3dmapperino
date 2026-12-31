@@ -1,0 +1,97 @@
+module ViewportRegression
+
+import AtlasViewport (
+    metresAtScale,
+    spanAtScale,
+    lens,
+    vertex,
+    atScreen,
+    latitudeRadians,
+    featureZoom
+)
+import AtlasGeo (
+    Frame,
+    View,
+    Pixel,
+    Projection,
+    project,
+    micro
+)
+import Browser (
+    Float64,
+    pi,
+    f,
+    div,
+    sub,
+    mul,
+    lt
+)
+import DOM (
+    setText,
+    find
+)
+
+export
+    main
+
+fn close(a: Float64, b: Float64) -> Bool
+{
+    let delta = sub(a, b);
+    lt(mul(delta, delta), div(f(1), f(100000000)))
+}
+
+fn point(p: Pixel, x: Int, y: Int) -> Bool
+{
+    close(Pixel_x(p), f(x)) && close(Pixel_y(p), f(y))
+}
+
+fn equivalent(p: Pixel, projection: Projection) -> Bool
+{
+    cases(
+        projection,
+        Hidden(), false,
+        Shown(q), close(Pixel_x(p), Pixel_x(q)) && close(Pixel_y(p), Pixel_y(q))
+    )
+}
+
+fn mercator() -> Bool
+{
+    let b = lens(-155000000, 0, 400, 300, div(pi(), f(900000)));
+    let large = lens(-155000000, 0, 800, 600, div(pi(), f(450000)));
+    metresAtScale(b, 96) == 2000000 && metresAtScale(large, 96) == 1000000
+        && close(spanAtScale(b, 2000000), spanAtScale(large, 1000000))
+        && close(Frame_r(b), f(200))
+        && point(atScreen(b, -155000000, 0), 200, 150)
+        && point(atScreen(b, 175000000, 0), 100, 150)
+        && point(atScreen(b, -155000000, -31472924), 200, 50)
+        && point(atScreen(large, -155000000, 31472924), 400, 500)
+        && point(vertex(b, 25000000, 0), -10, -10)
+        && close(latitudeRadians(-50498987), div(pi(), f(4)))
+}
+
+fn tilted() -> Bool
+{
+    let b = lens(12000000, 60000000, 640, 320, div(pi(), f(900000)));
+    let v = View(micro(12000000, 60000000), f(3));
+    close(Frame_r(b), f(400))
+        && point(atScreen(b, 12000000, -75456129), 320, 160)
+        && equivalent(
+        atScreen(b, 21000000, -50498987),
+        project(b, micro(21000000, 45000000))
+    ) && featureZoom(v, 400, 400) == 3054
+        && featureZoom(View(micro(0, 0), f(0)), 400, 400) == 1054
+}
+
+fn main() -> Bool
+{
+    let ok = mercator() && tilted();
+    let result = if ok
+    {
+        "Viewport checks passed"
+    }
+    else
+    {
+        "Viewport checks failed"
+    };
+    setText(find("app"), result) && ok
+}

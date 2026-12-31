@@ -1,0 +1,160 @@
+module LayerPanel
+
+import AtlasLayers (
+    Catalog,
+    Entry,
+    at,
+    current,
+    size,
+    indexOf,
+    enabled
+)
+import AtlasDeck (
+    active,
+    caption
+)
+import AtlasFeatures (
+    Scene,
+    count,
+    color
+)
+import DOM (
+    Element,
+    setAttr,
+    find
+)
+import Widgets (
+    node,
+    style,
+    button,
+    label,
+    toggle,
+    set,
+    cat,
+    join
+)
+import UI (
+    decimal
+)
+
+export
+    panelRows,
+    updatePanel
+
+fn arrows(parent: Element, prior: Text, name: Text, after: Text, unit: Text) ->
+    Bool
+{
+    let row = node(parent, "div", "", "");
+    let left = button(row, prior, "‹");
+    let caption = node(row, "span", name, "");
+    let right = button(row, after, "›");
+    let alt = label(left, cat("Previous ", unit))
+        && label(right, cat("Next ", unit))
+        && setAttr(caption, "aria-live", "polite");
+    style(row, "flex-shrink", "0") && style(row, "display", "flex")
+        && style(row, "align-items", "center")
+        && style(row, "background", "#eee8da")
+        && style(row, "border-radius", "9px") && style(caption, "flex", "1")
+        && style(caption, "font", "600 13px system-ui")
+        && style(caption, "text-align", "center")
+}
+
+fn row(parent: Element, e: Entry) -> Bool
+{
+    let item = button(parent, cat("layer-", Entry_id(e)), Entry_label(e));
+    style(item, "text-align", "left") && style(item, "padding", "7px 10px")
+        && style(item, "flex-shrink", "0")
+}
+
+fn rows(parent: Element, a: Catalog, i: Int) -> Bool
+{
+    i == size(a) || (row(parent, at(a, i)) && rows(parent, a, i + 1))
+}
+
+fn panelRows(parent: Element, s: Scene) -> Bool
+{
+    let a = arrows(parent, "previousLayer", "activeLayer", "nextLayer",\
+| "layer");
+    let b = arrows(
+        parent,
+        "previousFeature",
+        "activeFeature",
+        "nextFeature",
+        "feature"
+    );
+    let control = button(parent, "switchLayer", "Toggle selected layer");
+    a && b && style(control, "font-size", "12px")
+        && rows(parent, Scene_catalog(s), 0)
+}
+
+fn highlight(s: Scene, key: Text) -> Bool
+{
+    let active = key == current(Scene_catalog(s));
+    let accent = if color(s, key) == ""
+    {
+        "#bd8846"
+    }
+    else
+    {
+        color(s, key)
+    };
+    let border = if active
+    {
+        cat("inset 4px 0 ", accent)
+    }
+    else
+    {
+        "none"
+    };
+    let flag = if active
+    {
+        "true"
+    }
+    else
+    {
+        "false"
+    };
+    let id = cat("layer-", key);
+    toggle(id, enabled(Scene_catalog(s), key))
+        && style(find(id), "box-shadow", border)
+        && setAttr(find(id), "aria-current", flag)
+}
+
+fn flags(s: Scene, i: Int) -> Bool
+{
+    i == size(Scene_catalog(s))
+        || (highlight(s, Entry_id(at(Scene_catalog(s), i))) && flags(s, i + 1))
+}
+
+fn featureTitle(s: Scene) -> Text
+{
+    if active(s)
+    {
+        join(
+            caption(s),
+            " · ",
+            join(decimal(Scene_index(s) + 1), "/", decimal(count(s)))
+        )
+    }
+    else
+    {
+        caption(s)
+    }
+}
+
+fn updatePanel(s: Scene) -> Bool
+{
+    let a = Scene_catalog(s);
+    let key = current(a);
+    let action = if enabled(a, key)
+    {
+        "Hide selected layer"
+    }
+    else
+    {
+        "Show selected layer"
+    };
+    let names = set("activeLayer", Entry_label(at(a, indexOf(a, key))))
+        && set("activeFeature", featureTitle(s)) && set("switchLayer", action);
+    names && flags(s, 0)
+}

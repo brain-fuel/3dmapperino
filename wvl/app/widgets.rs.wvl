@@ -71,7 +71,8 @@ fn shadow() -> Text
 fn node(parent: Element, tag: Text, id: Text, body: Text) -> Element
 {
     let e = create(tag);
-    let setup = (id == "" || setAttr(e, "id", id)) && setText(e, body) && append(parent, e);
+    let setup = (id == "" || setAttr(e, "id", id)) && setText(e, body)
+        && append(parent, e);
     e
 }
 
@@ -92,30 +93,23 @@ fn label(e: Element, s: Text) -> Bool
 
 fn pin(e: Element, x: Text, y: Text) -> Bool
 {
-    style(e, "position", "absolute") && style(e, "left", x) && style(e, "top", y)
+    style(e, "position", "absolute") && style(e, "left", x)
+        && style(e, "top", y)
 }
 
 fn panel(e: Element) -> Bool
 {
-    style(e, "background", paper()) && style(e, "border-radius", "12px") && style(
-        e,
-        "box-shadow",
-        shadow()
-    ) && style(e, "padding", "6px")
+    style(e, "background", paper()) && style(e, "border-radius", "12px")
+        && style(e, "box-shadow", shadow()) && style(e, "padding", "6px")
 }
 
 fn button(parent: Element, id: Text, s: Text) -> Element
 {
     let e = node(parent, "button", id, s);
-    let format = style(e, "font", "600 14px system-ui") && style(e, "border", "none") && style(
-        e,
-        "cursor",
-        "pointer"
-    ) && style(e, "padding", "9px 12px") && style(e, "border-radius", "8px") && style(
-        e,
-        "background",
-        "transparent"
-    ) && style(e, "color", ink());
+    let format = style(e, "font", "600 14px system-ui")
+        && style(e, "border", "none") && style(e, "cursor", "pointer")
+        && style(e, "padding", "9px 12px") && style(e, "border-radius", "8px")
+        && style(e, "background", "transparent") && style(e, "color", ink());
     let watch = on(e, "click");
     e
 }
@@ -194,11 +188,8 @@ fn show(id: Text, b: Bool) -> Bool
 fn link(parent: Element, s: Text, url: Text) -> Element
 {
     let e = node(parent, "a", "", s);
-    let a = setAttr(e, "href", url) && style(e, "color", "#205859") && style(
-        e,
-        "font",
-        "600 13px system-ui"
-    );
+    let a = setAttr(e, "href", url) && style(e, "color", "#205859")
+        && style(e, "font", "600 13px system-ui");
     e
 }
 

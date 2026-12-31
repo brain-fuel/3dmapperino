@@ -1,0 +1,237 @@
+module AtlasDeck
+
+import AtlasFeatures (
+    Scene,
+    Feature,
+    focus,
+    count,
+    advance
+)
+import AtlasLayers (
+    Catalog,
+    Entry,
+    Kind,
+    enabled,
+    current,
+    at,
+    size
+)
+import AtlasPicking (
+    Hit,
+    hit,
+    toggleLayer
+)
+import LayerInk (
+    drawLayers
+)
+import Browser (
+    lt,
+    f
+)
+import AtlasGeo (
+    Frame
+)
+import DOM (
+    Canvas,
+    save,
+    restore
+)
+import UI (
+    decimal
+)
+
+export
+    Surface,
+    Surfaces,
+    Contact,
+    render,
+    probe,
+    caption,
+    active,
+    command,
+    control,
+    enabledKind
+
+// A feature source needs only a reader or a snapshot. A surface adds
+// custom geometry (e.g. filled polygons) under the point/edge overlays.
+// Both share one visibility catalog. Resolve surface keys in the host.
+type DrawSurface = fn(Text, Frame) -> Bool
+
+type PickSurface = fn(Text, Frame, Int, Int) -> Int
+
+struct Surface
+{
+    id: Text,
+    paint: DrawSurface,
+    pick: PickSurface
+}
+
+type Surfaces = Vec<Surface>
+
+struct Contact
+{
+    feature: Hit,
+    surface: Text,
+    key: Int
+}
+
+fn enabledKind(c: Catalog, relief: Bool, i: Int) -> Bool
+{
+    if i >= size(c)
+    {
+        false
+    }
+    else
+    {
+        matches(at(c, i), relief) || enabledKind(c, relief, i + 1)
+    }
+}
+
+fn matches(e: Entry, relief: Bool) -> Bool
+{
+    Entry_visible(e)
+        && cases(Entry_kind(e), Relief(), relief, Contours(), !relief, _, false)
+}
+
+fn surface(c: Canvas, b: Frame, layer: Surface) -> Bool
+{
+    let draw = Surface_paint(layer);
+    let started = save(c);
+    let ok = started && draw(Surface_id(layer), b);
+    let restored = restore(c);
+    ok && restored
+}
+
+fn composite(c: Canvas, b: Frame, s: Scene, layers: Surfaces, i: Int) -> Bool
+{
+    i >= Surfaces_len(layers)
+        || (
+        (
+            !enabled(Scene_catalog(s), Surface_id(Surfaces_get(layers, i)))
+                || surface(c, b, Surfaces_get(layers, i))
+        ) && composite(c, b, s, layers, i + 1)
+    )
+}
+
+fn render(c: Canvas, b: Frame, s: Scene, layers: Surfaces) -> Bool
+{
+    composite(c, b, s, layers, 0) && drawLayers(c, b, s)
+}
+
+fn under(s: Scene, b: Frame, layers: Surfaces, i: Int, x: Int, y: Int, h: Hit)
+    -> Contact
+{
+    if i < 0 || Hit_index(h) >= 0
+    {
+        Contact(h, "", -1)
+    }
+    else
+    {
+        trySurface(s, b, layers, i, x, y, h, Surfaces_get(layers, i))
+    }
+}
+
+fn trySurface(
+    s: Scene,
+    b: Frame,
+    layers: Surfaces,
+    i: Int,
+    x: Int,
+    y: Int,
+    h: Hit,
+    a: Surface
+) -> Contact
+{
+    let id = Surface_id(a);
+    let pick = Surface_pick(a);
+    let key = if enabled(Scene_catalog(s), id)
+    {
+        pick(id, b, x, y)
+    }
+    else
+    {
+        -1
+    };
+    if key >= 0
+    {
+        Contact(h, id, key)
+    }
+    else
+    {
+        under(s, b, layers, i - 1, x, y, h)
+    }
+}
+
+fn probe(s: Scene, b: Frame, layers: Surfaces, x: Int, y: Int) -> Contact
+{
+    let h = hit(s, b, x, y);
+    if x >= 0 && y >= 0 && lt(f(x), Frame_width(b)) && lt(f(y), Frame_height(b))
+    {
+        under(s, b, layers, Surfaces_len(layers) - 1, x, y, h)
+    }
+    else
+    {
+        Contact(h, "", -1)
+    }
+}
+
+fn active(s: Scene) -> Bool
+{
+    Scene_index(s) >= 0 && Scene_index(s) < count(s)
+        && enabled(Scene_catalog(s), current(Scene_catalog(s)))
+}
+
+fn caption(s: Scene) -> Text
+{
+    if active(s)
+    {
+        Feature_label(focus(s))
+    }
+    else
+    {
+        if count(s) == 0
+        {
+            "No features here"
+        }
+        else
+        {
+            text_concat("Browse · ", decimal(count(s)))
+        }
+    }
+}
+
+fn source(id: Text) -> Bool
+{
+    text_len(id) > 7 && text_slice(id, 0, 7) == "source-"
+}
+
+fn control(id: Text) -> Bool
+{
+    id == "forward" || id == "back" || source(id)
+}
+
+fn command(s: Scene, id: Text) -> Scene
+{
+    if source(id)
+    {
+        toggleLayer(s, text_slice(id, 7, text_len(id)))
+    }
+    else
+    {
+        if id == "forward"
+        {
+            advance(s, 1)
+        }
+        else
+        {
+            if id == "back"
+            {
+                advance(s, -1)
+            }
+            else
+            {
+                s
+            }
+        }
+    }
+}

@@ -59,6 +59,7 @@ import AtlasPaint (
     Stroke,
     roadPass,
     borderPass,
+    wash,
     compare,
     comparisonPass,
     roadVisible
@@ -116,13 +117,22 @@ fn unpack(b: Frame, r: Vectors, i: Int, out: Paths) -> Paths
     }
     else
     {
-        unpack(b, r, i + 1, Paths_push(out, pathFor(b, Vectors_get(r, i), true)))
+        unpack(
+            b,
+            r,
+            i + 1,
+            Paths_push(out, pathFor(b, Vectors_get(r, i), true))
+        )
     }
 }
 
 fn shape(b: Frame, a: Country) -> Shape
 {
-    Shape(Country_area(a), Country_context(a), unpack(b, Country_rings(a), 0, Paths_empty()))
+    Shape(
+        Country_area(a),
+        Country_context(a),
+        unpack(b, Country_rings(a), 0, Paths_empty())
+    )
 }
 
 fn projectAll(b: Frame, a: Countries, i: Int, out: Shapes) -> Shapes
@@ -253,20 +263,7 @@ fn border(c: Canvas, a: Shape, b: Frame, pass: Int) -> Bool
     let outline = begin(c) && rings(c, Shape_paths(a), 0);
     if pass == 0
     {
-        fill(
-            c,
-            text_concat(
-                BorderPass_fill(style),
-                if context
-                {
-                    "47"
-                }
-                else
-                {
-                    "75"
-                }
-            )
-        )
+        fill(c, wash(BorderPass_fill(style), context))
     }
     else
     {
@@ -325,13 +322,15 @@ fn route(r: WayLine) -> Road
 
 fn trace(c: Canvas, b: Batch, p: RoadPass) -> Bool
 {
-    begin(c) && appendPath(c, b) && ink(c, RoadPass_under(p)) && ink(c, RoadPass_line(p))
+    begin(c) && appendPath(c, b) && ink(c, RoadPass_under(p))
+        && ink(c, RoadPass_line(p))
 }
 
 fn way(c: Canvas, b: Frame, m: Atlas, r: WayLine, k: Int) -> Bool
 {
     let p = roadPass(m, route(r));
-    k != rank(route(r)) || !RoadPass_shown(p) || trace(c, pathFor(b, WayLine_xyz(r), false), p)
+    k != rank(route(r)) || !RoadPass_shown(p)
+        || trace(c, pathFor(b, WayLine_xyz(r), false), p)
 }
 
 fn routes(c: Canvas, b: Frame, m: Atlas, a: Ways, k: Int, i: Int) -> Bool
@@ -352,9 +351,14 @@ fn crosses(p: Pixel, a: Pixel, b: Pixel) -> Bool
 {
     let y = Pixel_y(p);
     let x = Pixel_x(a);
-    (lt(Pixel_y(a), y) != lt(Pixel_y(b), y)) && lt(
+    (lt(Pixel_y(a), y) != lt(Pixel_y(b), y))
+        && lt(
         Pixel_x(p),
-        plus(x, sub(Pixel_x(b), x), div(sub(y, Pixel_y(a)), sub(Pixel_y(b), Pixel_y(a))))
+        plus(
+            x,
+            sub(Pixel_x(b), x),
+            div(sub(y, Pixel_y(a)), sub(Pixel_y(b), Pixel_y(a)))
+        )
     )
 }
 
@@ -427,11 +431,8 @@ fn hit(p: Pixel, b: Batch, lo: Int, hi: Int, closed: Bool) -> Bool
             }
             else
             {
-                roundInt(f64Get(Batch_data(b), 3 * lo)) == 1 && near(
-                    p,
-                    point(b, lo - 1),
-                    point(b, lo)
-                )
+                roundInt(f64Get(Batch_data(b), 3 * lo)) == 1
+                    && near(p, point(b, lo - 1), point(b, lo))
             }
         }
         else
@@ -455,7 +456,8 @@ fn touches(p: Pixel, b: Batch, closed: Bool) -> Bool
 
 fn inside(p: Pixel, r: Paths, i: Int) -> Bool
 {
-    i < Paths_len(r) && (touches(p, Paths_get(r, i), true) != inside(p, r, i + 1))
+    i < Paths_len(r)
+        && (touches(p, Paths_get(r, i), true) != inside(p, r, i + 1))
 }
 
 fn findArea(a: Shapes, p: Pixel, i: Int) -> Text
@@ -532,11 +534,8 @@ fn roadHit(m: Atlas, b: Frame, p: Pixel, a: Ways, i: Int, k: Int) -> Selection
 
 fn onWay(m: Atlas, b: Frame, p: Pixel, r: WayLine, k: Int) -> Bool
 {
-    rank(route(r)) == k && RoadPass_shown(roadPass(m, route(r))) && touches(
-        p,
-        pathFor(b, WayLine_xyz(r), false),
-        false
-    )
+    rank(route(r)) == k && RoadPass_shown(roadPass(m, route(r)))
+        && touches(p, pathFor(b, WayLine_xyz(r), false), false)
 }
 
 fn locateRoad(m: MapModel, p: Pixel, g: Geometry) -> Selection
@@ -556,8 +555,8 @@ fn dot(c: Canvas, p: Projection) -> Bool
     cases(
         p,
         Hidden(), true,
-        Shown(v), begin(c) && circle(c, Pixel_x(v), Pixel_y(v), f(5)) && fill(c, "#803b21") &&
-            stroke(c, "#fffaf0", f(2))
+        Shown(v), begin(c) && circle(c, Pixel_x(v), Pixel_y(v), f(5))
+            && fill(c, "#803b21") && stroke(c, "#fffaf0", f(2))
     )
 }
 
@@ -566,8 +565,9 @@ fn ruler(c: Canvas, r: Readout) -> Bool
     cases(
         r,
         ChooseSecond(p), dot(c, p),
-        Distance(_, _, a, b, path, _), dash(c, f64New(0), f(0)) && begin(c) && appendPath(c, path)
-            && stroke(c, "#fffaf0", f(5)) && stroke(c, "#803b21", f(2)) && dot(c, a) && dot(c, b),
+        Distance(_, _, a, b, path, _), dash(c, f64New(0), f(0)) && begin(c)
+            && appendPath(c, path) && stroke(c, "#fffaf0", f(5))
+            && stroke(c, "#803b21", f(2)) && dot(c, a) && dot(c, b),
         _, true
     )
 }
@@ -578,14 +578,16 @@ fn paintMap(c: Canvas, m: MapModel, g: Geometry, h: Heights) -> Overlay
     let b = viewFrame(m);
     let a = shapes(state, b, g);
     let colors = regionPass(c, b, a, 0, 0) && regionPass(c, b, a, 1, 0);
-    let prior = showBorders(state) && compare(state, false) && regionPass(
+    let prior = showBorders(state) && compare(state, false)
+        && regionPass(
         c,
         b,
         projectAll(b, countries(g, Atlas_compare(state)), 0, Shapes_empty()),
         2,
         0
     );
-    let ways = roadVisible(state) && routes(c, b, state, Geometry_routes(g), 0, 0);
+    let ways = roadVisible(state)
+        && routes(c, b, state, Geometry_routes(g), 0, 0);
     let o = draw(m, areas(a, 0, Areas_empty()), identify(a), true, reading(h));
     let scale = ruler(c, Overlay_readout(o));
     o

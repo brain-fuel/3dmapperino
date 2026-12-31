@@ -1,0 +1,24 @@
+module ProjectFile
+
+import Project (
+    Sources,
+    Project,
+    source,
+    specTest,
+    build,
+    manifest
+)
+
+export
+    main
+
+fn main() -> Text
+{
+    let catalog = Sources_push(
+        source("bindings.rs.wvl"),
+        "../../../lib/atlas/layers.rs.wvl"
+    );
+    let scene = Sources_push(catalog, "../../../lib/atlas/features.rs.wvl");
+    let layers = specTest("layers", "layers.lawspec", "js", scene);
+    manifest(Project("", "", build(layers)))
+}

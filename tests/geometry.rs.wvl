@@ -78,7 +78,11 @@ fn roundTrip(basis: Frame, pixel: Pixel) -> Bool
     cases(
         unproject(basis, pixel),
         Outside(), false,
-        Located(p), cases(project(basis, p), Hidden(), false, Shown(q), samePixel(q, pixel))
+        Located(p), cases(
+            project(basis, p),
+            Hidden(), false,
+            Shown(q), samePixel(q, pixel)
+        )
     )
 }
 
@@ -87,12 +91,18 @@ fn roundTrips() -> Bool
     let size = Size(f(1280), f(720));
     let polar = frame(View(Point(f(89), f(179)), f(2)), size);
     let globe = frame(View(Point(f(27), f(35)), f(0)), size);
-    let outside = cases(unproject(globe, Pixel(f(0), f(0))), Outside(), true, Located(_), false);
-    let behind = cases(project(globe, Point(f(-27), f(215))), Hidden(), true, Shown(_), false);
-    outside && behind && roundTrip(polar, Pixel(f(710), f(250))) && roundTrip(
-        globe,
-        Pixel(f(540), f(432))
-    )
+    let outside = cases(
+        unproject(globe, Pixel(f(0), f(0))),
+        Outside(), true,
+        Located(_), false
+    );
+    let behind = cases(
+        project(globe, Point(f(-27), f(215))),
+        Hidden(), true,
+        Shown(_), false
+    );
+    outside && behind && roundTrip(polar, Pixel(f(710), f(250)))
+        && roundTrip(globe, Pixel(f(540), f(432)))
 }
 
 fn navigation() -> Bool
@@ -106,17 +116,18 @@ fn navigation() -> Bool
     let fixed = cases(
         a,
         Outside(), false,
-        Located(p), cases(b, Outside(), false, Located(q), close(distance(p, q), f(0)))
+        Located(p), cases(
+            b,
+            Outside(), false,
+            Located(q), close(distance(p, q), f(0))
+        )
     );
     let bound = view(View(Point(f(92), f(540)), f(-1)));
     let shifted = View_center(pan(camera, size, f(12), f(14)));
-    fixed && close(Point_lon(View_center(bound)), f(-180)) && close(
-        Point_lat(View_center(bound)),
-        div(f(8999), f(100))
-    ) && close(View_zoom(bound), f(0)) && lt(Point_lon(shifted), f(35)) && lt(
-        f(27),
-        Point_lat(shifted)
-    )
+    fixed && close(Point_lon(View_center(bound)), f(-180))
+        && close(Point_lat(View_center(bound)), div(f(8999), f(100)))
+        && close(View_zoom(bound), f(0)) && lt(Point_lon(shifted), f(35))
+        && lt(f(27), Point_lat(shifted))
 }
 
 fn greatCircles() -> Bool
@@ -126,13 +137,11 @@ fn greatCircles() -> Bool
     let c = Point(f(0), f(-1));
     let path = arc(a, b, 128);
     let opposite = arc(a, c, 64);
-    close(distance(a, b), div(mul(pi(), earthKm()), f(90))) && close(
-        distance(a, c),
-        mul(pi(), earthKm())
-    ) && f64Len(path) == 258 && f64Len(arc(a, a, 64)) == 4 && f64Len(opposite) == 130 && close(
-        f64Get(opposite, 64),
-        f(-91)
-    ) && close(f64Get(path, 256), f(-179))
+    close(distance(a, b), div(mul(pi(), earthKm()), f(90)))
+        && close(distance(a, c), mul(pi(), earthKm())) && f64Len(path) == 258
+        && f64Len(arc(a, a, 64)) == 4 && f64Len(opposite) == 130
+        && close(f64Get(opposite, 64), f(-91))
+        && close(f64Get(path, 256), f(-179))
 }
 
 fn paths() -> Bool
@@ -144,11 +153,10 @@ fn paths() -> Bool
     let rows = visible(basis, index(grid), f64New(9));
     let open = pathFor(basis, xyz, false);
     let ring = pathFor(basis, xyz, true);
-    Batch_count(rows) == 2 && close(f64Get(Batch_data(rows), 3), f(2)) && Batch_count(open) == 2 &&
-        close(f64Get(Batch_data(open), 3), f(0)) && Batch_count(ring) == 3 && close(
-        f64Get(Batch_data(ring), 3),
-        f(1)
-    ) && close(f64Get(Batch_data(ring), 6), f(2))
+    Batch_count(rows) == 2 && close(f64Get(Batch_data(rows), 3), f(2))
+        && Batch_count(open) == 2 && close(f64Get(Batch_data(open), 3), f(0))
+        && Batch_count(ring) == 3 && close(f64Get(Batch_data(ring), 3), f(1))
+        && close(f64Get(Batch_data(ring), 6), f(2))
 }
 
 fn background(p: Point) -> Reading
@@ -165,9 +173,21 @@ fn elevation() -> Bool
     let g = heights(Extent(f(0), f(0), f(1), f(1)), 2, 2, rgba);
     let changed = u8Set(rgba, 0, 0);
     let layer = overlay(field(g), background);
-    let sea = cases(layer(Point(f(1), f(-1))), NoData(), false, Metres(z), z == 0);
-    let gap = cases(layer(Point(f(1), f(1))), NoData(), false, Metres(z), z == 42);
-    let edge = cases(sample(g, Point(f(0), f(180))), NoData(), true, Metres(_), false);
+    let sea = cases(
+        layer(Point(f(1), f(-1))),
+        NoData(), false,
+        Metres(z), z == 0
+    );
+    let gap = cases(
+        layer(Point(f(1), f(1))),
+        NoData(), false,
+        Metres(z), z == 42
+    );
+    let edge = cases(
+        sample(g, Point(f(0), f(180))),
+        NoData(), true,
+        Metres(_), false
+    );
     let route = arc(Point(f(-1), f(-1)), Point(f(-1), f(1)), 128);
     let span = cases(
         rangeAlong(route, layer),

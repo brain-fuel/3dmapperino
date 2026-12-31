@@ -82,13 +82,14 @@ fn append(s: Stream, out: Entries) -> Row
     let y = scaled(lat, 6);
     let t = integer(tier);
     let n = integer(count);
-    let values = Integer_error(x) == "" && Integer_error(y) == "" && Integer_error(t) == "" &&
-        Integer_error(n) == "";
-    let extent = Integer_value(x) >= -180000000 && Integer_value(x) <= 180000000 && Integer_value(y) >=
-        -90000000 && Integer_value(y) <= 90000000;
-    let shape = isArray(s) && isString(id) && isString(name) && isString(verse) && isArray(terms) &&
-        Row_valid(data) && isEnd(Row_stream(data));
-    let valid = shape && values && extent && Integer_value(t) == 4 && Integer_value(n) >= 0;
+    let values = Integer_error(x) == "" && Integer_error(y) == ""
+        && Integer_error(t) == "" && Integer_error(n) == "";
+    let extent = Integer_value(x) >= -180000000 && Integer_value(x) <= 180000000
+        && Integer_value(y) >= -90000000 && Integer_value(y) <= 90000000;
+    let shape = isArray(s) && isString(id) && isString(name) && isString(verse)
+        && isArray(terms) && Row_valid(data) && isEnd(Row_stream(data));
+    let valid = shape && values && extent && Integer_value(t) == 4
+        && Integer_value(n) >= 0;
     let e = Entry(
         textValue(id),
         textValue(name),
@@ -139,7 +140,12 @@ fn decode(b: Bytes) -> Entries
 fn requestPlaces() -> Bool
 {
     let id = "gazetteer";
-    let idle = cases(status(current(id)), Pending(), false, Ready(), false, _, true);
+    let idle = cases(
+        status(current(id)),
+        Pending(), false,
+        Ready(), false,
+        _, true
+    );
     !idle || Request_generation(fetchBytes(id, "/places.json")) > 0
 }
 

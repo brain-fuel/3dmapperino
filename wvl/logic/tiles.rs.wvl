@@ -1,62 +1,276 @@
 module AtlasTiles
-import atlas (detailLevel)
-export Tile, Tiles, Request, Requests, Refinement, plan, weight, preferred, filename, tileName, delay
+
+import atlas (
+    detailLevel
+)
+
+export
+    Tile,
+    Tiles,
+    Request,
+    Requests,
+    Refinement,
+    plan,
+    weight,
+    preferred,
+    filename,
+    tileName,
+    delay
 
 // Tiles run from coarse to fine, earth through Judea. Geometry determines
 // proximity and edge coverage. Quality -1 means absent, 0 preview, 1 full.
 // Height images have independent slots 4 and 5, using quality 2.
-struct Tile { quality: Int, nearby: Bool, spans: Bool, height: Bool }
+struct Tile
+{
+    quality: Int,
+    nearby: Bool,
+    spans: Bool,
+    height: Bool
+}
+
 type Tiles = Vec<Tile>
-struct Request { slot: Int, quality: Int }
+
+struct Request
+{
+    slot: Int,
+    quality: Int
+}
+
 type Requests = Vec<Request>
 type Order = Vec<Int>
-struct Selection { order: Order, covered: Bool }
-struct Refinement { primary: Int, ready: Bool, preview: Requests, idle: Requests }
 
-fn tileName(index: Int) -> Text requires { index >= 0 && index < 4 } {
-    if index == 0 { "earth" } else { if index == 1 { "east" } else { if index == 2 { "land" } else { "judea" } } }
+struct Selection
+{
+    order: Order,
+    covered: Bool
 }
-fn filename(r: Request) -> Text {
+
+struct Refinement
+{
+    primary: Int,
+    ready: Bool,
+    preview: Requests,
+    idle: Requests
+}
+
+fn tileName(index: Int) -> Text
+    requires
+    {
+        index >= 0 && index < 4
+    }
+{
+    if index == 0
+    {
+        "earth"
+    }
+    else
+    {
+        if index == 1
+        {
+            "east"
+        }
+        else
+        {
+            if index == 2
+            {
+                "land"
+            }
+            else
+            {
+                "judea"
+            }
+        }
+    }
+}
+
+fn filename(r: Request) -> Text
+{
     let slot = Request_slot(r);
     let quality = Request_quality(r);
-    let layer = if slot >= 4 { slot-2 } else { slot };
-    let suffix = if quality == 0 { "-small.webp" } else { if quality == 1 { ".webp" } else { "-height.png" } };
-    text_concat(text_concat("/maps/",tileName(layer)),suffix)
+    let layer = if slot >= 4
+    {
+        slot - 2
+    }
+    else
+    {
+        slot
+    };
+    let suffix = if quality == 0
+    {
+        "-small.webp"
+    }
+    else
+    {
+        if quality == 1
+        {
+            ".webp"
+        }
+        else
+        {
+            "-height.png"
+        }
+    };
+    text_concat(text_concat("/maps/", tileName(layer)), suffix)
 }
-fn delay() -> Int { 180 }
-fn preferred(current: Int, incoming: Int) -> Bool { incoming >= current }
-fn weight(zoom: Int, index: Int) -> Int {
-    let diff = zoom-detailLevel(index)*10000000;
-    if index == 0 || diff >= 666666667 { 1000000000 }
-    else { if diff <= 0 { 0 } else { diff*3/2 } }
+
+fn delay() -> Int
+{
+    180
 }
-fn covers(tiles: Tiles, zoom: Int, i: Int) -> Bool {
-    let tile = Tiles_get(tiles,i);
-    Tile_quality(tile) >= 0 && weight(zoom,i) == 1000000000 && (i == 0 || Tile_spans(tile))
+
+fn preferred(current: Int, incoming: Int) -> Bool
+{
+    incoming >= current
 }
-fn order(tiles: Tiles, zoom: Int, i: Int, acc: Order, covered: Bool) -> Selection {
-    if i < 0 { Selection(acc,covered) }
-    else { if i == 0 || (weight(zoom,i) > 0 && Tile_nearby(Tiles_get(tiles,i))) {
-        order(tiles,zoom,i-1,Order_push(acc,i),covered || covers(tiles,zoom,i))
-    } else { order(tiles,zoom,i-1,acc,covered) } }
+
+fn weight(zoom: Int, index: Int) -> Int
+{
+    let diff = zoom - detailLevel(index) * 10000000;
+    if index == 0 || diff >= 666666667
+    {
+        1000000000
+    }
+    else
+    {
+        if diff <= 0
+        {
+            0
+        }
+        else
+        {
+            diff * 3 / 2
+        }
+    }
 }
-fn refine(tiles: Tiles, i: Int, contours: Bool, upgrade: Bool, out: Requests) -> Requests {
-    let tile = Tiles_get(tiles,i);
+
+fn covers(tiles: Tiles, zoom: Int, i: Int) -> Bool
+{
+    let tile = Tiles_get(tiles, i);
+    Tile_quality(tile) >= 0 && weight(zoom, i) == 1000000000
+        && (i == 0 || Tile_spans(tile))
+}
+
+fn order(tiles: Tiles, zoom: Int, i: Int, acc: Order, covered: Bool) ->
+    Selection
+{
+    if i < 0
+    {
+        Selection(acc, covered)
+    }
+    else
+    {
+        if i == 0 || (weight(zoom, i) > 0 && Tile_nearby(Tiles_get(tiles, i)))
+        {
+            order(
+                tiles,
+                zoom,
+                i - 1,
+                Order_push(acc, i),
+                covered || covers(tiles, zoom, i)
+            )
+        }
+        else
+        {
+            order(tiles, zoom, i - 1, acc, covered)
+        }
+    }
+}
+
+fn refine(tiles: Tiles, i: Int, contours: Bool, upgrade: Bool, out: Requests) ->
+    Requests
+{
+    let tile = Tiles_get(tiles, i);
     let height = contours && i >= 2 && !Tile_height(tile);
-    let acc = if height { Requests_push(out,Request(i+2,2)) } else { out };
-    if upgrade && Tile_quality(tile) < 1 { Requests_push(acc,Request(i,1)) } else { acc }
+    let acc = if height
+    {
+        Requests_push(out, Request(i + 2, 2))
+    }
+    else
+    {
+        out
+    };
+    if upgrade && Tile_quality(tile) < 1
+    {
+        Requests_push(acc, Request(i, 1))
+    }
+    else
+    {
+        acc
+    }
 }
-fn idle(tiles: Tiles, items: Order, i: Int, contours: Bool, full: Bool, out: Requests) -> Requests {
-    if i == Order_len(items) { out }
-    else { idle(tiles,items,i+1,contours,full,refine(tiles,Order_get(items,i),contours,i == 0 || (!full && i == 1),out)) }
+
+fn idle(
+    tiles: Tiles,
+    items: Order,
+    i: Int,
+    contours: Bool,
+    full: Bool,
+    out: Requests
+) -> Requests
+{
+    if i == Order_len(items)
+    {
+        out
+    }
+    else
+    {
+        idle(
+            tiles,
+            items,
+            i + 1,
+            contours,
+            full,
+            refine(
+                tiles,
+                Order_get(items, i),
+                contours,
+                i == 0 || (!full && i == 1),
+                out
+            )
+        )
+    }
 }
-fn plan(tiles: Tiles, zoom: Int, contours: Bool) -> Refinement requires { Tiles_len(tiles) == 4 } {
-    let selection = order(tiles,zoom,3,Order_empty(),false);
+
+fn plan(tiles: Tiles, zoom: Int, contours: Bool) -> Refinement
+    requires
+    {
+        Tiles_len(tiles) == 4
+    }
+{
+    let selection = order(tiles, zoom, 3, Order_empty(), false);
     let items = Selection_order(selection);
-    let primary = Order_get(items,0);
-    let ready = Tile_quality(Tiles_get(tiles,primary)) >= 0;
-    let first = if ready { Requests_empty() } else { Requests_push(Requests_empty(),Request(primary,0)) };
-    let fallback = !Selection_covered(selection) && primary != 0 && Tile_quality(Tiles_get(tiles,0)) < 0 && (ready || zoom < 5000000000);
-    let preview = if fallback { Requests_push(first,Request(0,0)) } else { first };
-    Refinement(primary,ready,preview,idle(tiles,items,0,contours,covers(tiles,zoom,primary),Requests_empty()))
+    let primary = Order_get(items, 0);
+    let ready = Tile_quality(Tiles_get(tiles, primary)) >= 0;
+    let first = if ready
+    {
+        Requests_empty()
+    }
+    else
+    {
+        Requests_push(Requests_empty(), Request(primary, 0))
+    };
+    let fallback = !Selection_covered(selection) && primary != 0
+        && Tile_quality(Tiles_get(tiles, 0)) < 0 && (ready || zoom <\
+| 5000000000);
+    let preview = if fallback
+    {
+        Requests_push(first, Request(0, 0))
+    }
+    else
+    {
+        first
+    };
+    Refinement(
+        primary,
+        ready,
+        preview,
+        idle(
+            tiles,
+            items,
+            0,
+            contours,
+            covers(tiles, zoom, primary),
+            Requests_empty()
+        )
+    )
 }

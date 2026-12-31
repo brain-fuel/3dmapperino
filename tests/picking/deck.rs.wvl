@@ -1,0 +1,231 @@
+module DeckRegression
+
+import AtlasMenu (
+    sync
+)
+import AtlasDeck (
+    Surface,
+    Surfaces,
+    Contact,
+    render,
+    probe,
+    caption,
+    command,
+    control,
+    active,
+    enabledKind
+)
+import AtlasFeatures (
+    Scene,
+    Features,
+    provide
+)
+import AtlasLayers (
+    empty,
+    inject,
+    remove,
+    visibility,
+    Entry,
+    Kind
+)
+import AtlasGeo (
+    Frame
+)
+import AtlasViewport (
+    lens
+)
+import AtlasPicking (
+    Hit,
+    selectHit
+)
+import Browser (
+    Float64,
+    f,
+    pi,
+    div,
+    roundInt
+)
+import DOM (
+    create,
+    append,
+    exists,
+    Element,
+    attr,
+    Canvas,
+    setAttr,
+    find,
+    canvas,
+    clear,
+    begin,
+    rect,
+    fill,
+    translate
+)
+import PickingRegression (
+    ocean
+)
+import SurveyCanvas (
+    surface,
+    pixel,
+    clearAt,
+    report
+)
+
+export
+    event,
+    main
+
+fn paint(b: Frame, width: Int, ink: Text) -> Bool
+{
+    let c = canvas(find("water"));
+    let x = roundInt(Frame_r(b)) + 30;
+    begin(c) && rect(c, f(x), f(180), f(width), f(70)) && fill(c, ink)
+        && translate(c, f(150), f(100))
+}
+
+fn water(id: Text, b: Frame) -> Bool
+{
+    id == "ocean" && paint(b, 60, "#1122dd")
+}
+
+fn depth(id: Text, b: Frame) -> Bool
+{
+    id == "depth" && paint(b, 40, "#cc5500")
+}
+
+fn key(b: Frame, x: Int, y: Int, width: Int, code: Int) -> Int
+{
+    let left = roundInt(Frame_r(b)) + 30;
+    if x >= left && x < left + width && y >= 180 && y < 250
+    {
+        code
+    }
+    else
+    {
+        -1
+    }
+}
+
+fn waterKey(id: Text, b: Frame, x: Int, y: Int) -> Int
+{
+    if id == "ocean"
+    {
+        key(b, x, y, 60, 0)
+    }
+    else
+    {
+        -1
+    }
+}
+
+fn depthKey(id: Text, b: Frame, x: Int, y: Int) -> Int
+{
+    if id == "depth"
+    {
+        key(b, x, y, 40, 73421)
+    }
+    else
+    {
+        -1
+    }
+}
+
+fn layers() -> Surfaces
+{
+    let first = Surface("ocean", water, waterKey);
+    let second = Surface("depth", depth, depthKey);
+    Surfaces_push(Surfaces_push(Surfaces_empty(), first), second)
+}
+
+fn scene() -> Scene
+{
+    let sea = Entry("ocean", "Ocean", Relief(), true);
+    let line = Entry("depth", "Depth", Contours(), true);
+    let s = provide(ocean(), sea, "", Features_empty());
+    provide(s, line, "", Features_empty())
+}
+
+fn native(h: Contact, id: Text, key: Int) -> Bool
+{
+    Contact_surface(h) == id && Contact_key(h) == key
+        && Hit_index(Contact_feature(h)) == -1
+}
+
+fn surfaces(c: Canvas, b: Frame, s: Scene, ls: Surfaces) -> Bool
+{
+    let lower = command(s, "source-depth");
+    let hidden = command(lower, "source-ocean");
+    clear(c) && render(c, b, s, ls) && pixel(c, 250, 228, 204, 85, 0)
+        && native(probe(s, b, ls, 250, 228), "depth", 73421)
+        && pixel(c, 280, 228, 17, 34, 221)
+        && native(probe(s, b, ls, 280, 228), "ocean", 0)
+        && enabledKind(Scene_catalog(lower), true, 0)
+        && !enabledKind(Scene_catalog(lower), false, 0) && clear(c)
+        && render(c, b, lower, ls) && pixel(c, 250, 228, 17, 34, 221)
+        && native(probe(lower, b, ls, 250, 228), "ocean", 0) && clear(c)
+        && render(c, b, hidden, ls) && clearAt(c, 250, 228)
+        && native(probe(hidden, b, ls, 250, 228), "", -1)
+}
+
+fn overlap(c: Canvas, b: Frame, s: Scene, ls: Surfaces) -> Bool
+{
+    let shown = command(s, "source-research");
+    let contact = probe(shown, b, ls, 250, 200);
+    let h = Contact_feature(contact);
+    let picked = selectHit(shown, h);
+    let first = command(picked, "forward");
+    let previous = command(first, "back");
+    clear(c) && render(c, b, shown, ls) && pixel(c, 250, 200, 17, 102, 51)
+        && Contact_surface(contact) == "" && Contact_key(contact) == -1
+        && Hit_id(h) == "research" && Hit_index(h) == 1 && active(picked)
+        && caption(picked) == "Transect" && caption(first) == "Buoy"
+        && caption(previous) == "Transect"
+        && !active(command(previous, "source-research"))
+        && caption(command(previous, "unknown")) == "Transect"
+}
+
+fn menu() -> Bool
+{
+    let root = find("app");
+    let panel = create("div");
+    let button = create("button");
+    let mounted = append(root, button) && append(root, panel);
+    let one = inject(empty(), Entry("reef", "Reef", Overlay(), true));
+    let two = inject(one, Entry("reef.2", "Reef 2", Overlay(), false));
+    let both = visibility(two, "reef.2", true);
+    let only = remove(both, "reef");
+    let opened = sync(button, panel, two, true);
+    let original = find("source-reef.2");
+    mounted && opened && exists(original)
+        && attr(original, "aria-pressed") == "false"
+        && sync(button, panel, both, true)
+        && Element_handle(original) == Element_handle(find("source-reef.2"))
+        && attr(original, "aria-pressed") == "true"
+        && sync(button, panel, only, true) && !exists(find("source-reef"))
+        && attr(find("source-reef.2"), "aria-current") == "true"
+        && sync(button, panel, empty(), true)
+        && attr(button, "aria-expanded") == "false"
+        && !exists(find("source-reef.2"))
+}
+
+fn main() -> Bool
+{
+    let e = surface();
+    let installed = setAttr(e, "id", "water");
+    let c = canvas(e);
+    let b = lens(-155000000, 0, 400, 400, div(pi(), f(900000)));
+    let s = scene();
+    let ls = layers();
+    let controls = control("back") && control("forward")
+        && control("source-depth") && !control("source-") && !control("depth");
+    report(
+        "Deck",
+        installed && controls && menu() && surfaces(c, b, s, ls)
+            && overlap(c, b, s, ls)
+    )
+}
+
+fn event(kind: Text, id: Text, x: Float64, y: Float64, value: Text) -> Bool
+{
+    kind == "click" && control(id)
+}

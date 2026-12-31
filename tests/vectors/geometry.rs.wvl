@@ -1,0 +1,108 @@
+module VectorRegression
+
+import AtlasVectors (
+    Vectors,
+    density,
+    applyBasis
+)
+import AtlasViewport (
+    lens,
+    vertex
+)
+import AtlasGeo (
+    Pixel
+)
+import Assets (
+    Request
+)
+import DOM (
+    Canvas,
+    Element,
+    canvas,
+    clear,
+    restore
+)
+import CanvasPaths (
+    Path,
+    createPath,
+    move,
+    line,
+    stroke,
+    hitStroke,
+    releasePath
+)
+import Browser (
+    f,
+    pi,
+    div,
+    roundInt,
+    mul
+)
+import SurveyCanvas (
+    surface,
+    pixel,
+    clearAt,
+    report
+)
+
+export
+    main,
+    basis,
+    trace
+
+fn basis(owner: Element, r: Request, flat: Bool, x: Int) -> Vectors
+{
+    let scale = div(pi(), f(900000));
+    let b = lens(x, 0, 400, 400, scale);
+    let name = if flat
+    {
+        "data-flat-"
+    }
+    else
+    {
+        "data-sphere-"
+    };
+    Vectors(owner, name, r, b, !flat, x, 0, scale)
+}
+
+fn trace(c: Canvas, v: Vectors, p: Path, x: Int, y: Int) -> Bool
+{
+    let setup = clear(c) && applyBasis(c, v);
+    let drawn = setup && stroke(c, p, "#0033dd", div(f(4), density(v)));
+    let found = drawn && hitStroke(c, p, f(x), f(y));
+    let done = restore(c);
+    found && done && pixel(c, x, y, 0, 51, 221)
+}
+
+fn globe(c: Canvas, v: Vectors) -> Bool
+{
+    let b = Vectors_lens(v);
+    let a = vertex(b, 175000000, 0);
+    let z = vertex(b, -125000000, 0);
+    let p = createPath();
+    let ready = move(p, Pixel_x(a), Pixel_y(a))
+        && line(p, Pixel_x(z), Pixel_y(z));
+    let ok = ready && roundInt(density(v)) == 200 && trace(c, v, p, 290, 200)
+        && clearAt(c, 305, 200) && clearAt(c, 290, 203);
+    releasePath(p) && ok
+}
+
+fn plane(c: Canvas, v: Vectors) -> Bool
+{
+    let p = createPath();
+    let ready = move(p, f(-185000000), f(0)) && line(p, f(-125000000), f(0));
+    let ok = ready && roundInt(mul(density(v), f(30000000))) == 105
+        && trace(c, v, p, 303, 200) && clearAt(c, 306, 200)
+        && clearAt(c, 303, 203);
+    releasePath(p) && ok
+}
+
+fn main() -> Bool
+{
+    let e = surface();
+    let c = canvas(e);
+    let r = Request("", 0);
+    let flat = basis(e, r, true, -155000000);
+    let globeView = basis(e, r, false, -155000000);
+    report("Vector", plane(c, flat) && globe(c, globeView))
+}

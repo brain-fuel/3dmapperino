@@ -134,7 +134,8 @@ fn vertex(a: F64Buffer, i: Int, p: Point, t: Float64) -> Unit
     f64Set(a, i * 4 + 3, t)
 }
 
-fn triangle(a: F64Buffer, i: Int, p: Point, q: Point, r: Point, t: Float64) -> Unit
+fn triangle(a: F64Buffer, i: Int, p: Point, q: Point, r: Point, t: Float64) ->
+    Unit
 {
     let x = vertex(a, i, p, t);
     let y = vertex(a, i + 1, q, t);
@@ -155,10 +156,20 @@ fn side(a: F64Buffer, r: Ring, i: Int) -> Unit
     {
         add(angle(r, i), ratioAngle(r))
     };
-    let shade = add(ratio(78, 100), mul(ratio(15, 100), sub(cos(normal), sin(normal))));
+    let shade = add(
+        ratio(78, 100),
+        mul(ratio(15, 100), sub(cos(normal), sin(normal)))
+    );
     let first = triangle(a, 12 * i, u, v, x, shade);
     let second = triangle(a, 12 * i + 3, x, y, v, shade);
-    let lid = triangle(a, 12 * i + 6, u, v, Point(f(0), Point_y(u), f(0)), ratio(108, 100));
+    let lid = triangle(
+        a,
+        12 * i + 6,
+        u,
+        v,
+        Point(f(0), Point_y(u), f(0)),
+        ratio(108, 100)
+    );
     triangle(a, 12 * i + 9, x, y, Point(f(0), Point_y(x), f(0)), ratio(55, 100))
 }
 

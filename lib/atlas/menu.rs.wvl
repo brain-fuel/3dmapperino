@@ -1,0 +1,203 @@
+module AtlasMenu
+
+import AtlasLayers (
+    Entry,
+    Catalog,
+    current,
+    at,
+    size,
+    indexOf
+)
+import DOM (
+    Element,
+    find,
+    exists,
+    attr,
+    setAttr,
+    setText,
+    getInt,
+    setInt,
+    setStyle,
+    create,
+    append,
+    subscribed,
+    on
+)
+import UI (
+    decimal
+)
+
+export
+    sync
+
+// One button per catalog entry, in catalog order. A selection or visibility
+// change retains keyboard focus. Only a changed list of IDs remounts rows.
+fn slot(i: Int) -> Text
+{
+    text_concat("data-layer-", decimal(i))
+}
+
+fn ordered(panel: Element, c: Catalog, i: Int) -> Bool
+{
+    i >= size(c)
+        || (
+        attr(panel, slot(i)) == Entry_id(at(c, i)) && ordered(panel, c, i + 1)
+    )
+}
+
+fn key(e: Entry) -> Text
+{
+    text_concat("source-", Entry_id(e))
+}
+
+fn createItem(panel: Element, e: Entry, i: Int) -> Bool
+{
+    let item = create("button");
+    setAttr(panel, slot(i), Entry_id(e)) && setAttr(item, "id", key(e))
+        && setAttr(item, "type", "button")
+        && setAttr(item, "data-testid", key(e))
+        && setStyle(item, "border", "1px solid #d7d5c6")
+        && setStyle(item, "padding", "8px 9px")
+        && setStyle(item, "border-radius", "6px")
+        && setStyle(item, "cursor", "pointer")
+        && setStyle(item, "font", "600 13px system-ui")
+        && setStyle(item, "white-space", "normal") && append(panel, item)
+        && subscribed(on(item, "click"))
+}
+
+fn update(e: Entry, selected: Text) -> Bool
+{
+    let b = find(key(e));
+    let name = Entry_label(e);
+    let visible = Entry_visible(e);
+    let label = attr(b, "aria-label") == name
+        || (setText(b, name) && setAttr(b, "aria-label", name));
+    let pressed = if visible
+    {
+        "true"
+    }
+    else
+    {
+        "false"
+    };
+    let highlight = if selected == Entry_id(e)
+    {
+        "true"
+    }
+    else
+    {
+        "false"
+    };
+    label
+        && (
+        attr(b, "aria-pressed") == pressed
+            || (
+            setAttr(b, "aria-pressed", pressed)
+                && setStyle(
+                b,
+                "background",
+                if visible
+                {
+                    "#164943"
+                }
+                else
+                {
+                    "#fffdf6"
+                }
+            ) && setStyle(
+                b,
+                "color",
+                if visible
+                {
+                    "#fffdf6"
+                }
+                else
+                {
+                    "#164943"
+                }
+            )
+        )
+    )
+        && (
+        attr(b, "aria-current") == highlight
+            || (
+            setAttr(b, "aria-current", highlight)
+                && setStyle(
+                b,
+                "box-shadow",
+                if highlight == "true"
+                {
+                    "inset 0 -3px #d79c50"
+                }
+                else
+                {
+                    "none"
+                }
+            )
+        )
+    )
+}
+
+fn rows(panel: Element, c: Catalog, i: Int, reset: Bool) -> Bool
+{
+    i >= size(c)
+        || (
+        (!reset || createItem(panel, at(c, i), i))
+            && update(at(c, i), current(c)) && rows(panel, c, i + 1, reset)
+    )
+}
+
+fn sync(trigger: Element, panel: Element, c: Catalog, open: Bool) -> Bool
+{
+    let n = size(c);
+    let reset = getInt(panel, "data-size", -1) != n || !ordered(panel, c, 0);
+    let visible = open && n > 0;
+    let title = if n == 0
+    {
+        "Layers"
+    }
+    else
+    {
+        text_concat("Layers  ▾    ", Entry_label(at(c, indexOf(c, current(c)))))
+    };
+    let label = if visible
+    {
+        "Close layers  ×"
+    }
+    else
+    {
+        title
+    };
+    let clear = !reset || setText(panel, "");
+    clear && rows(panel, c, 0, reset)
+        && (!reset || setInt(panel, "data-size", n))
+        && setAttr(
+        trigger,
+        "aria-expanded",
+        if visible
+        {
+            "true"
+        }
+        else
+        {
+            "false"
+        }
+    )
+        && (
+        attr(trigger, "aria-label") == label
+            || (
+            setText(trigger, label) && setAttr(trigger, "aria-label", label)
+        )
+    ) && setStyle(
+        panel,
+        "display",
+        if visible
+        {
+            "flex"
+        }
+        else
+        {
+            "none"
+        }
+    )
+}

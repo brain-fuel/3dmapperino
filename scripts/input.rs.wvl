@@ -316,7 +316,9 @@ fn lookupField(c: Cursor, k: Text) -> Cursor
 
 fn raw(c: Cursor) -> Text
 {
-    decode_utf8(byte_slice(Cursor_bytes(c), Cursor_offset(c), Cursor_offset(skip(c))))
+    decode_utf8(
+        byte_slice(Cursor_bytes(c), Cursor_offset(c), Cursor_offset(skip(c)))
+    )
 }
 
 fn digits(b: Bytes, i: Int, n: Int, places: Int) -> Int

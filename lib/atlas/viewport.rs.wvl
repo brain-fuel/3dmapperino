@@ -1,0 +1,165 @@
+module AtlasViewport
+
+import Browser (
+    Float64,
+    f,
+    pi,
+    mul,
+    div,
+    add,
+    sub,
+    cos,
+    sin,
+    atan2,
+    asinh,
+    pow,
+    roundInt,
+    lt
+)
+import AtlasGeo (
+    Frame,
+    Pixel,
+    Point,
+    View,
+    Size,
+    micro,
+    frame,
+    earthKm,
+    rad
+)
+
+export
+    lens,
+    vertex,
+    atScreen,
+    scaleRadius,
+    latitudeRadians,
+    featureZoom,
+    metresAtScale,
+    spanAtScale
+
+// Tile cameras use 512 pixels at zoom zero and a Mercator ordinate in
+// millionths of a degree, positive south. The same tangent scale drives
+// the spherical raster, projected paths, pointer tests and accessible DOM.
+fn scaleRadius(scale: Float64, c: Float64) -> Float64
+{
+    div(mul(scale, f(180000000)), mul(pi(), c))
+}
+
+fn lens(x: Int, lat: Int, w: Int, h: Int, scale: Float64) -> Frame
+{
+    let v = View(micro(x, lat), f(0));
+    let b = frame(v, Size(f(w), f(h)));
+    with_Frame_r(b, scaleRadius(scale, Frame_c(b)))
+}
+
+fn latitudeRadians(y: Int) -> Float64
+{
+    let degrees = div(f(180000000), pi());
+    let ratio = pow(f(2), div(f(-y), mul(degrees, asinh(div(f(3), f(4))))));
+    sub(mul(f(2), atan2(ratio, f(1))), div(pi(), f(2)))
+}
+
+// Return coordinates relative to the camera in radians. They are independent
+// of display resolution and zoom, so vector paths can survive both changes.
+fn vertex(b: Frame, x: Int, y: Int) -> Pixel
+{
+    let lon = sub(
+        mul(f(x), div(pi(), f(180000000))),
+        mul(Frame_longitude(b), rad())
+    );
+    let lat = latitudeRadians(y);
+    let a = cos(lat);
+    let north = sin(lat);
+    let k = mul(a, cos(lon));
+    let surface = add(mul(Frame_s(b), north), mul(Frame_c(b), k));
+    if lt(surface, f(0))
+    {
+        Pixel(f(-10), f(-10))
+    }
+    else
+    {
+        Pixel(mul(a, sin(lon)), sub(mul(k, Frame_s(b)), mul(north, Frame_c(b))))
+    }
+}
+
+fn atScreen(b: Frame, x: Int, y: Int) -> Pixel
+{
+    let q = vertex(b, x, y);
+    Pixel(
+        add(div(Frame_width(b), f(2)), mul(Frame_r(b), Pixel_x(q))),
+        add(div(Frame_height(b), f(2)), mul(Frame_r(b), Pixel_y(q)))
+    )
+}
+
+fn locate(scale: Float64, lo: Int, hi: Int) -> Int
+{
+    let mid = (lo + hi) / 2;
+    let test = mul(f(512), pow(f(2), div(f(mid), f(1000))));
+    if hi - lo <= 1
+    {
+        lo
+    }
+    else
+    {
+        if lt(scale, test)
+        {
+            locate(scale, lo, mid)
+        }
+        else
+        {
+            locate(scale, mid, hi)
+        }
+    }
+}
+
+fn featureZoom(v: View, w: Int, h: Int) -> Int
+{
+    let b = frame(v, Size(f(w), f(h)));
+    locate(mul(mul(Frame_r(b), Frame_c(b)), mul(f(2), pi())), 0, 22001)
+}
+
+// A 1-2-5 scale bar is calibrated at the centre of the current projection.
+// Both lengths are in CSS pixels, independent of device pixel ratio.
+fn majorScale(limit: Float64, unit: Int) -> Int
+{
+    if lt(limit, f(unit * 2))
+    {
+        unit
+    }
+    else
+    {
+        if lt(limit, f(unit * 5))
+        {
+            unit * 2
+        }
+        else
+        {
+            if lt(limit, f(unit * 10))
+            {
+                unit * 5
+            }
+            else
+            {
+                majorScale(limit, unit * 10)
+            }
+        }
+    }
+}
+
+fn metresAtScale(b: Frame, limit: Int) -> Int
+{
+    if limit <= 0 || lt(Frame_r(b), f(1))
+    {
+        0
+    }
+    else
+    {
+        majorScale(div(mul(f(limit), mul(earthKm(), f(1000))), Frame_r(b)), 1)
+    }
+}
+
+fn spanAtScale(b: Frame, metres: Int) -> Float64
+{
+    div(mul(Frame_r(b), f(metres)), mul(earthKm(), f(1000)))
+}

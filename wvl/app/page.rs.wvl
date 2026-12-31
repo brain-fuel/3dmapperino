@@ -1,5 +1,34 @@
 module BibleAtlas
 
+import AtlasFeatures (
+    Scene,
+    count
+)
+import AtlasDeck (
+    Surfaces,
+    Contact,
+    probe
+)
+import AtlasPicking (
+    Hit,
+    selectHit
+)
+import AtlasLayout (
+    measuring
+)
+import AtlasLayers (
+    current
+)
+import AtlasCatalog (
+    switch,
+    defaults,
+    navigate,
+    isControl,
+    isNative,
+    nativeVisible,
+    syncScene,
+    sceneCamera
+)
 import Application (
     Event,
     Environment,
@@ -43,6 +72,7 @@ import AtlasShell (
 import AtlasMap (
     MapModel,
     openMap,
+    viewFrame,
     withPlaces,
     send
 )
@@ -66,11 +96,12 @@ import AtlasInteraction (
     animate
 )
 import AtlasControls (
+    findDate,
     Reaction
 )
 import Relief (
     setupRelief,
-    drawRelief,
+    drawTerrain,
     loaded,
     enqueue
 )
@@ -78,10 +109,12 @@ import Presentation (
     present,
     results,
     dismiss,
+    tail,
     starts
 )
 import PageActions (
     click,
+    layer,
     keyboard,
     change
 )
@@ -127,6 +160,10 @@ import SiteStudy (
 
 export
     init,
+    initWith,
+    Supply,
+    Model,
+    Transition,
     update,
     render,
     inspect
@@ -139,9 +176,12 @@ enum Motion
     Flying(from: Camera, target: Camera, start: Int, duration: Int)
 }
 
+type Supply = fn(Scene) -> Scene
+
 struct Model
 {
     map: MapModel,
+    scene: Scene,
     geometry: Geometry,
     heights: Heights,
     fingers: Fingers,
@@ -166,6 +206,7 @@ fn changeMap(m: Model, a: MapModel, motion: Motion) -> Transition
     Transition(
         Model(
             a,
+            syncScene(Model_scene(m), MapModel_state(a)),
             prepare(Model_geometry(m), MapModel_state(a)),
             Model_heights(m),
             Model_fingers(m),
@@ -177,10 +218,18 @@ fn changeMap(m: Model, a: MapModel, motion: Motion) -> Transition
     )
 }
 
+fn standard(s: Scene) -> Scene
+{
+    s
+}
+
 fn init(env: Environment) -> Transition
 {
-    let shell = mount() && setTitle("Bible Atlas");
-    let gl = setupRelief();
+    initWith(env, standard)
+}
+
+fn initWith(env: Environment, supply: Supply) -> Transition
+{
     let requested = if query("year") == ""
     {
         -853
@@ -189,9 +238,28 @@ fn init(env: Environment) -> Transition
     {
         integer(query("year"))
     };
-    let map = openMap(sizeX(), sizeY(), requested, query("view") == "globe", preview(), false);
+    let scene = supply(defaults(findDate(requested, 0)));
+    let shell = mount(scene) && setTitle("Bible Atlas");
+    let map = openMap(
+        sizeX(),
+        sizeY(),
+        requested,
+        query("view") == "globe",
+        preview(),
+        false
+    );
+    let gl = setupRelief();
     Transition(
-        Model(map, prepare(empty(), MapModel_state(map)), emptyHeights(), Free(), false, Still(), 1),
+        Model(
+            map,
+            scene,
+            prepare(empty(), MapModel_state(map)),
+            emptyHeights(),
+            Free(),
+            false,
+            Still(),
+            1
+        ),
         one(timeout("refine", 180, ""))
     )
 }
@@ -212,19 +280,21 @@ fn url(s: Atlas) -> Bool
     {
         "land"
     };
-    (query("year") == year || replaceQuery("year", year)) && (
-        query("view") == view || replaceQuery("view", view)
-    )
+    (query("year") == year || replaceQuery("year", year))
+        && (query("view") == view || replaceQuery("view", view))
 }
 
 fn paint(m: Model) -> Bool
 {
     let map = Model_map(m);
     let s = MapModel_state(map);
-    let state = put("revision", Model_revision(m)) && put("site", Atlas_site(s)) && url(s);
-    let gl = drawRelief(map);
-    let labels = sync(s) && present(map, Model_geometry(m), Model_heights(m));
-    let fallback = gl || set("notice", "  WebGL unavailable · vector map only  ");
+    let state = put("revision", Model_revision(m)) && put("site", Atlas_site(s))
+        && url(s);
+    let gl = drawTerrain(map, nativeVisible(Model_scene(m), "terrain"));
+    let labels = sync(s, Model_scene(m))
+        && present(map, Model_geometry(m), Model_heights(m), Model_scene(m));
+    let fallback = gl || measuring(s)
+        || set("notice", "  WebGL unavailable · vector map only  ");
     !Atlas_open(s) || enabled("study") || open(Atlas_site(s))
 }
 
@@ -275,7 +345,8 @@ fn commit(m: Model, r: Response) -> Transition
     )
 }
 
-fn tick(m: Model, now: Int, a: Camera, b: Camera, start: Int, d: Int) -> Transition
+fn tick(m: Model, now: Int, a: Camera, b: Camera, start: Int, d: Int) ->
+    Transition
 {
     let t = if start < 0
     {
@@ -305,17 +376,57 @@ fn tick(m: Model, now: Int, a: Camera, b: Camera, start: Int, d: Int) -> Transit
 fn frame(m: Model, now: Int) -> Transition
 {
     let reset = put("flight", 0);
-    cases(Model_motion(m), Still(), same(m), Flying(a, b, t, d), tick(m, now, a, b, t, d))
+    cases(
+        Model_motion(m),
+        Still(), same(m),
+        Flying(a, b, t, d), tick(m, now, a, b, t, d)
+    )
+}
+
+fn overlayAt(m: Model, p: Pixel) -> Hit
+{
+    let contact = probe(
+        Model_scene(m),
+        viewFrame(Model_map(m)),
+        Surfaces_empty(),
+        roundInt(Pixel_x(p)),
+        roundInt(Pixel_y(p))
+    );
+    Contact_feature(contact)
 }
 
 fn select(m: Model, id: Text, p: Pixel) -> Transition
 {
     let a = Model_map(m);
-    let e = click(id, a, p, Model_geometry(m), Model_dragged(m));
-    let menu = id == "borders" || id == "regions" || id == "places" || id == "sites" || id ==
-        "contours" || id == "roads" || id == "local";
-    let hidden = menu || dismiss();
-    commit(m, react(a, e))
+    let overlay = id == "map" && !Model_dragged(m)
+        && !measuring(MapModel_state(a));
+    let h = if overlay
+    {
+        overlayAt(m, p)
+    }
+    else
+    {
+        Hit("", -1)
+    };
+    let hidden = dismiss();
+    if Hit_index(h) >= 0
+    {
+        reveal(m, h)
+    }
+    else
+    {
+        commit(
+            m,
+            react(a, click(id, a, p, Model_geometry(m), Model_dragged(m)))
+        )
+    }
+}
+
+fn reveal(m: Model, h: Hit) -> Transition
+{
+    let scene = selectHit(Model_scene(m), h);
+    let panel = show("options", true);
+    changeMap(with_Model_scene(m, scene), send(Model_map(m), Clear()), Still())
 }
 
 fn keep(m: Model, ok: Bool) -> Transition
@@ -325,11 +436,47 @@ fn keep(m: Model, ok: Bool) -> Transition
 
 fn shortcut(code: Text) -> Bool
 {
-    code == "Escape" || code == "+" || code == "=" || code == "-" || code == "m" || code == "/" ||
-        starts(code, "Arrow")
+    code == "Escape" || code == "+" || code == "=" || code == "-" || code == "m"
+        || code == "/" || starts(code, "Arrow")
 }
 
 fn key(m: Model, code: Text, p: Pixel) -> Transition
+{
+    if enabled("options") && starts(code, "Arrow") && !modified(code)
+    {
+        layerAction(
+            m,
+            if code == "ArrowDown"
+            {
+                "nextLayer"
+            }
+            else
+            {
+                if code == "ArrowUp"
+                {
+                    "previousLayer"
+                }
+                else
+                {
+                    if code == "ArrowLeft"
+                    {
+                        "previousFeature"
+                    }
+                    else
+                    {
+                        "nextFeature"
+                    }
+                }
+            }
+        )
+    }
+    else
+    {
+        ordinaryKey(m, code, p)
+    }
+}
+
+fn ordinaryKey(m: Model, code: Text, p: Pixel) -> Transition
 {
     if modified(code)
     {
@@ -368,6 +515,53 @@ fn search(m: Model, v: Text) -> Transition
     let requested = MapModel_loaded(map) || requestPlaces();
     let done = put("editing", 1) && show("options", false) && results(map, v);
     same(m)
+}
+
+fn featureAction(id: Text) -> Bool
+{
+    id == "nextFeature" || id == "previousFeature"
+}
+
+fn layerAction(m: Model, id: Text) -> Transition
+{
+    let before = Model_scene(m);
+    let s = if starts(id, "layer-")
+    {
+        switch(before, tail(id, 6))
+    }
+    else
+    {
+        navigate(before, id)
+    };
+    let active = current(Scene_catalog(s));
+    let a = Model_map(m);
+    let changed = nativeVisible(before, active) != nativeVisible(s, active);
+    let target = if changed && isNative(active)
+    {
+        send(a, Toggle(layer(active)))
+    }
+    else
+    {
+        a
+    };
+    let map = if active == "local" && nativeVisible(s, "local")
+        && !nativeVisible(s, "roads")
+    {
+        send(target, Toggle(layer("roads")))
+    }
+    else
+    {
+        target
+    };
+    let next = with_Model_scene(m, s);
+    if featureAction(id) && count(s) > 0
+    {
+        fly(next, send(map, Clear()), sceneCamera(s), 475)
+    }
+    else
+    {
+        changeMap(next, map, Still())
+    }
 }
 
 fn control(m: Model, k: Text, id: Text, p: Pixel, v: Text) -> Transition
@@ -420,14 +614,22 @@ fn control(m: Model, k: Text, id: Text, p: Pixel, v: Text) -> Transition
                             {
                                 keep(
                                     m,
-                                    show("results", false) && show("options", !enabled("options"))
+                                    show("results", false)
+                                        && show("options", !enabled("options"))
                                 )
                             }
                             else
                             {
                                 if k == "click"
                                 {
-                                    select(m, id, p)
+                                    if starts(id, "layer-") || isControl(id)
+                                    {
+                                        layerAction(m, id)
+                                    }
+                                    else
+                                    {
+                                        select(m, id, p)
+                                    }
                                 }
                                 else
                                 {
@@ -448,7 +650,8 @@ fn resize(m: Model) -> Transition
     commit(m, resized(Model_map(m)))
 }
 
-fn study(m: Model, k: Text, id: Text, x: Float64, y: Float64, v: Text) -> Transition
+fn study(m: Model, k: Text, id: Text, x: Float64, y: Float64, v: Text) ->
+    Transition
 {
     let done = handle(k, id, x, y, v);
     if enabled("study")
@@ -465,7 +668,12 @@ fn press(m: Model, id: Text, x: Float64, y: Float64) -> Transition
 {
     let hidden = dismiss();
     let contacts = pressPoint(Model_fingers(m), id, x, y);
-    same(with_Model_motion(with_Model_dragged(with_Model_fingers(m, contacts), false), Still()))
+    same(
+        with_Model_motion(
+            with_Model_dragged(with_Model_fingers(m, contacts), false),
+            Still()
+        )
+    )
 }
 
 fn moved(m: Model, g: MotionStep) -> Transition
@@ -476,7 +684,8 @@ fn moved(m: Model, g: MotionStep) -> Transition
     )
 }
 
-fn route(m: Model, k: Text, id: Text, x: Float64, y: Float64, v: Text) -> Transition
+fn route(m: Model, k: Text, id: Text, x: Float64, y: Float64, v: Text) ->
+    Transition
 {
     let map = Model_map(m);
     if k == "asset"
@@ -526,7 +735,10 @@ fn route(m: Model, k: Text, id: Text, x: Float64, y: Float64, v: Text) -> Transi
                                     cases(
                                         Model_fingers(m),
                                         Free(), same(m),
-                                        _, moved(m, drag(map, Model_fingers(m), x, y))
+                                        _, moved(
+                                            m,
+                                            drag(map, Model_fingers(m), x, y)
+                                        )
                                     )
                                 }
                                 else
@@ -534,7 +746,13 @@ fn route(m: Model, k: Text, id: Text, x: Float64, y: Float64, v: Text) -> Transi
                                     if k == "pointerup" || k == "pointercancel"
                                     {
                                         same(
-                                            with_Model_fingers(m, releasePoint(Model_fingers(m), k))
+                                            with_Model_fingers(
+                                                m,
+                                                releasePoint(
+                                                Model_fingers(m),
+                                                k
+                                                )
+                                            )
                                         )
                                     }
                                     else
@@ -553,9 +771,17 @@ fn route(m: Model, k: Text, id: Text, x: Float64, y: Float64, v: Text) -> Transi
 
 fn update(m: Model, e: Event) -> Transition
 {
-    let t = route(m, Event_kind(e), Event_id(e), Event_x(e), Event_y(e), Event_value(e));
+    let t = route(
+        m,
+        Event_kind(e),
+        Event_id(e),
+        Event_x(e),
+        Event_y(e),
+        Event_value(e)
+    );
     let a = Transition_model(t);
-    let detail = Camera_zoom(Atlas_camera(MapModel_state(Model_map(a)))) >= 7600000000;
+    let detail = Camera_zoom(Atlas_camera(MapModel_state(Model_map(a)))) >=
+        7600000000;
     let fetch = detail && !MapModel_loaded(Model_map(a)) && requestPlaces();
     t
 }
@@ -564,7 +790,10 @@ fn receive(m: Model, a: Entries) -> Transition
 {
     if Entries_len(a) == 0
     {
-        keep(m, set("notice", "  Full index unavailable. Search again to retry.  "))
+        keep(
+            m,
+            set("notice", "  Full index unavailable. Search again to retry.  ")
+        )
     }
     else
     {
@@ -580,7 +809,8 @@ fn install(m: Model, map: MapModel) -> Transition
 
 fn imageReady(m: Model, id: Text) -> Transition
 {
-    let shown = loaded(id) && drawRelief(Model_map(m));
+    let shown = loaded(id)
+        && drawTerrain(Model_map(m), nativeVisible(Model_scene(m), "terrain"));
     if id == "tile42" || id == "tile52"
     {
         changeMap(

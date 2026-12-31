@@ -64,7 +64,8 @@ fn pixels(id: Text, g: Grid) -> U8Buffer
     let c = canvas(e);
     let w = Grid_width(g) * 128;
     let h = Grid_height(g) * 128;
-    let ok = fit(c, f(w), f(h), f(1)) && drawImage(c, find(id), f(0), f(0), f(w), f(h));
+    let ok = fit(c, f(w), f(h), f(1))
+        && drawImage(c, find(id), f(0), f(0), f(w), f(h));
     let a = if ok
     {
         readRGBA(c, 0, 0, w, h)

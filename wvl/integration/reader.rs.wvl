@@ -1,0 +1,229 @@
+module PilotLayers
+
+import AtlasLines (
+    borders
+)
+import Cartography (
+    Boundary,
+    Boundaries
+)
+import AtlasPaint (
+    areaColor,
+    wash
+)
+import AtlasCatalog (
+    relief,
+    heights
+)
+import AtlasFeatures (
+    Scene,
+    Source,
+    Reader,
+    Features,
+    attach
+)
+import AtlasLayers (
+    Entry,
+    Kind
+)
+import SurveyLayers (
+    outlines,
+    mainRoads,
+    regional
+)
+import LayerPlaces (
+    studies
+)
+import SharedBorders (
+    topology,
+    divided
+)
+import AtlasTerritory (
+    dateLabel
+)
+import atlas (
+    stops,
+    era,
+    Era
+)
+
+export
+    isGlobe,
+    regionColor,
+    regionFill,
+    Scheme,
+    scheme,
+    variant,
+    extend
+
+struct Scheme
+{
+    areas: Boundaries
+}
+
+fn ahab(date: Int) -> Features
+{
+    topology(5)
+}
+
+fn boundary(date: Int) -> Features
+{
+    outlines(5)
+}
+
+fn period(year: Int, i: Int) -> Int
+{
+    if i >= stops()
+    {
+        -1
+    }
+    else
+    {
+        if Era_year(era(i)) == year
+        {
+            i
+        }
+        else
+        {
+            period(year, i + 1)
+        }
+    }
+}
+
+fn projected(year: Int, draw: Reader) -> Features
+{
+    let i = period(year, 0);
+    if i < 0
+    {
+        Features_empty()
+    }
+    else
+    {
+        draw(i)
+    }
+}
+
+fn atStop(year: Int) -> Features
+{
+    projected(year, topology)
+}
+
+fn perimeter(year: Int) -> Features
+{
+    projected(year, outlines)
+}
+
+fn extend(s: Scene) -> Scene
+{
+    let a = Entry(
+        "ahab",
+        text_concat("Topology · ", dateLabel(Era_year(era(5)))),
+        Topology(),
+        false
+    );
+    let b = Entry(
+        "division",
+        text_concat("Topology · ", dateLabel(Era_year(era(4)))),
+        Topology(),
+        false
+    );
+    let c = Entry(
+        "areas",
+        text_concat("Borders · ", dateLabel(Era_year(era(5)))),
+        Borders(),
+        false
+    );
+    let d = Entry("roads", "AD 30 roads", Roads(), false);
+    let e = Entry("regional", "AD 30 local", LocalRoads(), false);
+    let g = Entry("sites", "Study sites", Sites(), false);
+    let earth = attach(
+        s,
+        Source(Entry("relief", "Relief", Relief(), true), "", relief)
+    );
+    let maps = attach(
+        earth,
+        Source(Entry("lines", "Contours", Contours(), false), "", heights)
+    );
+    let pair = attach(
+        attach(maps, Source(a, "#006c77", ahab)),
+        Source(b, "#95345d", divided)
+    );
+    let borders = attach(pair, Source(c, "#654e39", boundary));
+    let roads = attach(
+        attach(borders, Source(d, "#99411e", mainRoads)),
+        Source(e, "#795733", regional)
+    );
+    let pins = attach(roads, Source(g, "#23454a", studies));
+    let here = Entry("period", "Topology at this stop", Topology(), false);
+    let areas = Entry(
+        "current-borders",
+        "Borders at this stop",
+        Borders(),
+        false
+    );
+    let edges = attach(pins, Source(areas, "#654e39", perimeter));
+    attach(edges, Source(here, "#29527b", atStop))
+}
+
+fn isGlobe() -> Bool
+{
+    true
+}
+
+fn regionColor(id: Text, slot: Int) -> Text
+{
+    areaColor(id, slot)
+}
+
+fn regionFill(id: Text, slot: Int, context: Bool) -> Text
+{
+    wash(regionColor(id, slot), context)
+}
+
+// Read the original date's palette independently of the graph's ruler.
+// A territory may still be present as context on another ruler's map.
+fn scheme(year: Int) -> Scheme
+{
+    let stop = period(year, 0);
+    Scheme(
+        if stop < 0
+        {
+            Boundaries_empty()
+        }
+        else
+        {
+            borders(stop)
+        }
+    )
+}
+
+fn variant(s: Scheme, id: Text) -> Int
+{
+    findVariant(Scheme_areas(s), id, 0)
+}
+
+fn findVariant(areas: Boundaries, id: Text, i: Int) -> Int
+{
+    if i >= Boundaries_len(areas)
+    {
+        -1
+    }
+    else
+    {
+        if Boundary_id(Boundaries_get(areas, i)) == id
+        {
+            if Boundary_context(Boundaries_get(areas, i))
+            {
+                1
+            }
+            else
+            {
+                0
+            }
+        }
+        else
+        {
+            findVariant(areas, id, i + 1)
+        }
+    }
+}

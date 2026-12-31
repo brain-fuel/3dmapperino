@@ -6,13 +6,17 @@ Explore the Levant on a globe, compare nine historical snapshots, follow ancient
 
 ## Run locally
 
-Use Wavelet 0.25.0-beta.3 or a compatible development build with the matching standard library and the `project` command. Run from the repository root.
+Use Node 26 and the matching GoForge Wavelet and LawSpec packages pinned in [package.json](package.json). This checkout targets **0.25.0-beta.7**. Run these commands in the project root.
 
 ```sh
+unset WVL_STDLIB
+npm ci --ignore-scripts
+export PATH="$PWD/node_modules/.bin:$PATH"
+wvl --version
 wvl project . index --preview -- --port 5173
 ```
 
-Open [the map](http://127.0.0.1:5173/) or [the globe](http://127.0.0.1:5173/?view=globe&year=-853). The [Wavelet manifest](wavelet.rs.wvl) builds to a fresh temporary directory and serves the assets from `public/`. Wavelet generates the page, browser bindings and startup code in one build. The repository contains only Wavelet source, documentation and data.
+Open [the map](http://127.0.0.1:5173/) or [the globe](http://127.0.0.1:5173/?view=globe&year=-853). The [Wavelet manifest](wavelet.rs.wvl) builds to a fresh temporary directory and serves the assets from `public/`. Wavelet generates the page, browser bindings and startup code in one build. The application needs no compiler patches or hand-written browser adapters. If you already have the matching Wavelet kit on your path, skip npm installation.
 
 Run `wvl project . --list` to list targets. To make a standalone static directory, choose a fresh output path and copy the assets alongside the generated page.
 
@@ -22,12 +26,13 @@ wvl project . index --out "$out"
 cp -R public/. "$out/"
 ```
 
-The [smaller field atlas](wvl/client/README.md) is an optional example with nine landmarks.
+The [smaller field atlas](wvl/client/README.md) is an optional example with nine landmarks. Select a colored overlay directly on the globe to open its layer and browse neighboring features. See the [picking checks](tests/picking/README.md) and [layer API](lib/atlas/README.md#add-a-layer). The [split reader](docs/reader.md) combines this globe with the Wavelet reader, local KJV library, search and dated map layers.
 
 ## Explore
 
 - Drag to pan, pinch or scroll to zoom. Arrow keys pan. The plus and minus keys zoom. Press `/` to search.
 - Use the timeline for dated borders. **Compare** adds a purple dashed outline. The smaller dashed regions are geographic estimates. These are snapshots with uneven geographic coverage.
+- Open **Layers** and use ↑ and ↓ to choose a layer, then ← and → to visit its features. Each row toggles visibility. **Topology · current date** highlights shared boundary segments in teal. **Topology · 931 BC** adds a fixed comparison in plum. Both can be active, with the later stroke on top where edges coincide. [Add your own layer](lib/atlas/README.md#add-a-layer).
 - Search for **Via Maris** or select the route on the map. All roads use an AD 30 source. Open **Layers** for regional roads and 100 m contours.
 - Press `M` and choose two points to measure the shortest arc. With contours enabled, the range appears when every sample has a valid height.
 - Select Jerusalem, Shiloh or Megiddo and choose **Explore in 3D**. Drag to rotate, zoom with the controls or wheel, and press Escape to return. The Temple and Tabernacle are textual reconstructions. The gate is a schematic interpretation of an excavated plan.
@@ -38,7 +43,7 @@ The [smaller field atlas](wvl/client/README.md) is an optional example with nine
 
 [Relief](wvl/app/relief.rs.wvl) requests a regional preview first and refines it after input settles. [Elevation](wvl/app/elevation.rs.wvl) reads the same height images used by the contour shader. [StudyRenderer](wvl/app/study_renderer.rs.wvl) draws instanced geometry from [Wavelet architectural plans](wvl/architecture.rs.wvl). WebGL 2 is required for relief and 3D. The vector map remains usable without it.
 
-Run the following targets. The first two check for `42` and `true`. The browser target expects **Atlas checks passed**.
+Check the [source format](docs/atlas.md#source-format) on tracked Wavelet files. Run the following targets. The first two check for `42` and `true`. The browser target expects **Atlas checks passed**.
 
 ```sh
 wvl project . logic

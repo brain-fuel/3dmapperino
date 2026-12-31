@@ -100,7 +100,11 @@ fn inputs() -> Text
         sizes,
         cat(inputAt(4, Float3(), "origin"), inputAt(5, Float3(), "pigment"))
     );
-    let axes = join(uniform(Quad(), "east"), uniform(Quad(), "up"), uniform(Quad(), "depthAxis"));
+    let axes = join(
+        uniform(Quad(), "east"),
+        uniform(Quad(), "up"),
+        uniform(Quad(), "depthAxis")
+    );
     join(data, axes, varyingOut(Smooth(), Float3(), "tint"))
 }
 
@@ -114,9 +118,19 @@ fn vertex() -> Text
     let size = Vec3(symbol("sx"), symbol("sy"), symbol("sz"));
     let p = plus(symbol("origin"), times(size, Field(symbol("corner"), "xyz")));
     let world = declare(Triple(), "world", p);
-    let shade = times(Apply(Root(), symbol("pigment")), Field(symbol("corner"), "w"));
-    let position = RGBA(Vec3(axis("east"), axis("up"), axis("depthAxis")), literal("1."));
-    shader(false, inputs(), join(world, assign("tint", shade), assign("gl_Position", position)))
+    let shade = times(
+        Apply(Root(), symbol("pigment")),
+        Field(symbol("corner"), "w")
+    );
+    let position = RGBA(
+        Vec3(axis("east"), axis("up"), axis("depthAxis")),
+        literal("1.")
+    );
+    shader(
+        false,
+        inputs(),
+        join(world, assign("tint", shade), assign("gl_Position", position))
+    )
 }
 
 fn fragment() -> Text
@@ -136,7 +150,14 @@ fn position(p: Pose, l: Lens, x: Int, y: Int, z: Int) -> Point3
     Point3(u, v, sub(div(Screen_depth(s), f(400)), f(1)))
 }
 
-fn basis(program: Program, id: Text, a: Float64, x: Float64, y: Float64, z: Float64) -> Bool
+fn basis(
+    program: Program,
+    id: Text,
+    a: Float64,
+    x: Float64,
+    y: Float64,
+    z: Float64
+) -> Bool
 {
     float4(program, id, sub(x, a), sub(y, a), sub(z, a), a)
 }
@@ -147,14 +168,23 @@ fn camera(program: Program, p: Pose, l: Lens) -> Bool
     let u = position(p, l, 1, 0, 0);
     let v = position(p, l, 0, 1, 0);
     let w = position(p, l, 0, 0, 1);
-    basis(program, "east", Point3_x(o), Point3_x(u), Point3_x(v), Point3_x(w)) && basis(
+    basis(program, "east", Point3_x(o), Point3_x(u), Point3_x(v), Point3_x(w))
+        && basis(
         program,
         "up",
         Point3_y(o),
         Point3_y(u),
         Point3_y(v),
         Point3_y(w)
-    ) && basis(program, "depthAxis", Point3_z(o), Point3_z(u), Point3_z(v), Point3_z(w))
+    )
+        && basis(
+        program,
+        "depthAxis",
+        Point3_z(o),
+        Point3_z(u),
+        Point3_z(v),
+        Point3_z(w)
+    )
 }
 // The canvas owns these handles until the study closes. A change of
 // viewpoint updates three uniforms without rebuilding meshes.
@@ -179,12 +209,10 @@ fn upload(c: Context, b: Batch, i: Int) -> Bool
     let corners = vertices(c, mesh(g), false);
     let transform = vertices(c, Batch_matrices(b), false);
     let colors = vertices(c, Batch_rgb(b), false);
-    put(i, "points", VertexBuffer_key(corners)) && put(i, "matrix", VertexBuffer_key(transform)) &&
-        put(i, "colors", VertexBuffer_key(colors)) && put(i, "size", count(g)) && put(
-        i,
-        "copies",
-        Batch_count(b)
-    )
+    put(i, "points", VertexBuffer_key(corners))
+        && put(i, "matrix", VertexBuffer_key(transform))
+        && put(i, "colors", VertexBuffer_key(colors))
+        && put(i, "size", count(g)) && put(i, "copies", Batch_count(b))
 }
 
 fn create(c: Context, a: Batches, i: Int) -> Bool
@@ -204,21 +232,12 @@ fn batch(c: Context, i: Int) -> Bool
     let corners = VertexBuffer(Context_id(c), get(i, "points"));
     let transform = VertexBuffer(Context_id(c), get(i, "matrix"));
     let colors = VertexBuffer(Context_id(c), get(i, "colors"));
-    attribute(corners, 0, 4, 4, 0, 0) && attribute(transform, 1, 1, 16, 0, 1) && attribute(
-        transform,
-        2,
-        1,
-        16,
-        5,
-        1
-    ) && attribute(transform, 3, 1, 16, 10, 1) && attribute(transform, 4, 3, 16, 12, 1) && attribute(
-        colors,
-        5,
-        3,
-        3,
-        0,
-        1
-    ) && draw(c, Triangles(), 0, get(i, "size"), get(i, "copies"))
+    attribute(corners, 0, 4, 4, 0, 0) && attribute(transform, 1, 1, 16, 0, 1)
+        && attribute(transform, 2, 1, 16, 5, 1)
+        && attribute(transform, 3, 1, 16, 10, 1)
+        && attribute(transform, 4, 3, 16, 12, 1)
+        && attribute(colors, 5, 3, 3, 0, 1)
+        && draw(c, Triangles(), 0, get(i, "size"), get(i, "copies"))
 }
 
 fn submit(c: Context, i: Int) -> Bool
@@ -228,33 +247,27 @@ fn submit(c: Context, i: Int) -> Bool
 
 fn install(c: Context, i: Int) -> Bool
 {
-    ready(c) && put(0, "device", Context_id(c)) && put(
-        0,
-        "shader",
-        Program_key(pipeline(c, vertex(), fragment()))
-    ) && create(c, instances(i), 0)
+    ready(c) && put(0, "device", Context_id(c))
+        && put(0, "shader", Program_key(pipeline(c, vertex(), fragment())))
+        && create(c, instances(i), 0)
 }
 
 fn run(c: Context, p: Pose, l: Lens) -> Bool
 {
     let program = Program(Context_id(c), get(0, "shader"));
-    viewport(c, 0, 0, Lens_width(l), Lens_height(l)) && depth(c, true) && clear(
-        c,
-        Color(f(0), f(0), f(0), f(0)),
-        true
-    ) && activate(program) && camera(program, p, l) && submit(c, 0)
+    viewport(c, 0, 0, Lens_width(l), Lens_height(l)) && depth(c, true)
+        && clear(c, Color(f(0), f(0), f(0), f(0)), true) && activate(program)
+        && camera(program, p, l) && submit(c, 0)
 }
 
 fn renderStudy(i: Int, p: Pose, l: Lens) -> Bool
 {
-    (get(0, "device") > 0 || install(context("model", true, true), i)) && run(
-        Context(get(0, "device")),
-        p,
-        l
-    )
+    (get(0, "device") > 0 || install(context("model", true, true), i))
+        && run(Context(get(0, "device")), p, l)
 }
 
 fn releaseStudy() -> Bool
 {
-    get(0, "device") == 0 || (dispose(Context(get(0, "device"))) && put(0, "device", 0))
+    get(0, "device") == 0
+        || (dispose(Context(get(0, "device"))) && put(0, "device", 0))
 }

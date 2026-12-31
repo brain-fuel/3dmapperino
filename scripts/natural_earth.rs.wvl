@@ -26,7 +26,11 @@ export
 
 fn summary(s: Summary) -> Text
 {
-    let counts = join(unsigned(Summary_records(s)), " records, ", unsigned(Summary_parts(s)));
+    let counts = join(
+        unsigned(Summary_records(s)),
+        " records, ",
+        unsigned(Summary_parts(s))
+    );
     if Summary_error(s) == ""
     {
         cat(counts, join(" parts, ", unsigned(Summary_points(s)), " vertices"))

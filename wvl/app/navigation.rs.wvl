@@ -78,7 +78,11 @@ struct MotionStep
 
 fn pointer(kind: Text, id: Text, x: Float64, y: Float64) -> Int
 {
-    cases(current(kind, id, x, y, ""), Pointer(_, _, d), PointerData_id(d), _, -1)
+    cases(
+        current(kind, id, x, y, ""),
+        Pointer(_, _, d), PointerData_id(d),
+        _, -1
+    )
 }
 
 fn pressPoint(a: Fingers, id: Text, x: Float64, y: Float64) -> Fingers
@@ -135,7 +139,10 @@ fn releasePoint(a: Fingers, kind: Text) -> Fingers
 
 fn midpoint(a: Pixel, b: Pixel) -> Pixel
 {
-    Pixel(div(add(Pixel_x(a), Pixel_x(b)), f(2)), div(add(Pixel_y(a), Pixel_y(b)), f(2)))
+    Pixel(
+        div(add(Pixel_x(a), Pixel_x(b)), f(2)),
+        div(add(Pixel_y(a), Pixel_y(b)), f(2))
+    )
 }
 
 fn span(a: Pixel, b: Pixel) -> Float64
@@ -149,7 +156,10 @@ fn span(a: Pixel, b: Pixel) -> Float64
 fn pinch(a: Float64, b: Float64) -> Float64
 {
     let t = div(sub(b, a), add(a, b));
-    let delta = mul(mul(t, div(f(288539), f(100000))), add(f(1), div(mul(t, t), f(3))));
+    let delta = mul(
+        mul(t, div(f(288539), f(100000))),
+        add(f(1), div(mul(t, t), f(3)))
+    );
     if lt(a, f(3)) || lt(b, f(3))
     {
         f(0)
@@ -162,7 +172,16 @@ fn pinch(a: Float64, b: Float64) -> Float64
 
 fn step(m: MapModel, g: Fingers, a: Pixel, b: Pixel, z: Float64) -> MotionStep
 {
-    MotionStep(g, moveBy(m, b, sub(Pixel_x(b), Pixel_x(a)), sub(Pixel_y(b), Pixel_y(a)), z))
+    MotionStep(
+        g,
+        moveBy(
+            m,
+            b,
+            sub(Pixel_x(b), Pixel_x(a)),
+            sub(Pixel_y(b), Pixel_y(a)),
+            z
+        )
+    )
 }
 
 fn pair(m: MapModel, a: Contact, b: Contact, p: Contact) -> MotionStep

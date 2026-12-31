@@ -1,23 +1,72 @@
 module TerrainUniforms
-import Browser (Float64, f, div, mul, lt)
-import AtlasGeo (Frame, rad)
-export Bindings, uniforms, samplers, Samplers
 
-struct Bindings { radius: Float64, longitude: Float64, cosine: Float64, sine: Float64, hills: Float64, detail: Float64 }
+import Browser (
+    Float64,
+    f,
+    div,
+    mul,
+    lt
+)
+import AtlasGeo (
+    Frame,
+    rad
+)
+
+export
+    Bindings,
+    uniforms,
+    samplers,
+    Samplers
+
+struct Bindings
+{
+    radius: Float64,
+    longitude: Float64,
+    cosine: Float64,
+    sine: Float64,
+    hills: Float64,
+    detail: Float64
+}
+
 type Samplers = Vec<Text>
 
-fn uniforms(frame: Frame, width: Int, contours: Bool, regional: Bool, detailed: Bool) -> Bindings
-    requires { width > 0 && lt(f(0),Frame_width(frame)) }
+fn uniforms(
+    frame: Frame,
+    width: Int,
+    contours: Bool,
+    regional: Bool,
+    detailed: Bool
+) -> Bindings
+    requires
+    {
+        width > 0 && lt(f(0), Frame_width(frame))
+    }
 {
-    let radius = div(mul(Frame_r(frame),f(width)),Frame_width(frame));
-    let lon = mul(Frame_longitude(frame),rad());
-    let hills = if contours && regional { f(1) } else { f(0) };
-    let detail = if detailed { f(1) } else { f(0) };
-    Bindings(radius,lon,Frame_c(frame),Frame_s(frame),hills,detail)
+    let radius = div(mul(Frame_r(frame), f(width)), Frame_width(frame));
+    let lon = mul(Frame_longitude(frame), rad());
+    let hills = if contours && regional
+    {
+        f(1)
+    }
+    else
+    {
+        f(0)
+    };
+    let detail = if detailed
+    {
+        f(1)
+    }
+    else
+    {
+        f(0)
+    };
+    Bindings(radius, lon, Frame_c(frame), Frame_s(frame), hills, detail)
 }
-fn samplers() -> Samplers {
-    let a = Samplers_push(Samplers_empty(),"earth");
-    let b = Samplers_push(Samplers_push(a,"east"),"land");
-    let c = Samplers_push(Samplers_push(b,"judea"),"hills");
-    Samplers_push(c,"detail")
+
+fn samplers() -> Samplers
+{
+    let a = Samplers_push(Samplers_empty(), "earth");
+    let b = Samplers_push(Samplers_push(a, "east"), "land");
+    let c = Samplers_push(Samplers_push(b, "judea"), "hills");
+    Samplers_push(c, "detail")
 }

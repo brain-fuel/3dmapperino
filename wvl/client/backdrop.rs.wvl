@@ -1,33 +1,91 @@
 module AtlasBackdrop
-import WebGL2 (Context, Program, Texture, Primitive, context, ready, viewport, dispose, activate, pipeline, texture, uploadImage, draw, integer)
-import RasterDSL (Kind, Expr, Binary, symbol, literal, xy, assign, uniform, shader, plus, times, over)
-export background
+
+import WebGL2 (
+    Context,
+    Program,
+    Texture,
+    Primitive,
+    context,
+    ready,
+    viewport,
+    dispose,
+    activate,
+    pipeline,
+    texture,
+    uploadImage,
+    draw,
+    integer
+)
+import RasterDSL (
+    Kind,
+    Expr,
+    Binary,
+    symbol,
+    literal,
+    xy,
+    assign,
+    uniform,
+    shader,
+    plus,
+    times,
+    over
+)
+
+export
+    background
 
 // Image coordinates increase downwards. Fragment centres increase upwards.
 // Keep this crop synchronized with AtlasField and its CSS fallback.
-fn axis(id: Text) -> Expr {
-    Choose(Combine(Equal(),symbol("gl_VertexID"),literal(id)),literal("3."),literal("-1."))
+fn axis(id: Text) -> Expr
+{
+    Choose(
+        Combine(Equal(), symbol("gl_VertexID"), literal(id)),
+        literal("3."),
+        literal("-1.")
+    )
 }
-fn vertex() -> Text {
-    let p = Vec2(axis("1"),axis("2"));
-    shader(false,"",assign("gl_Position",QuadPosition(p,literal("0."))))
+
+fn vertex() -> Text
+{
+    let p = Vec2(axis("1"), axis("2"));
+    shader(false, "", assign("gl_Position", QuadPosition(p, literal("0."))))
 }
-fn fragment() -> Text {
-    let pixel = Field(symbol("gl_FragCoord"),"xy");
-    let uv = over(pixel,xy("950.","800."));
-    let crop = plus(xy(".32",".64"),times(uv,xy(".36","-.36")));
-    shader(true,uniform(Sampler(),"land"),assign("color",Sample(symbol("land"),crop)))
+
+fn fragment() -> Text
+{
+    let pixel = Field(symbol("gl_FragCoord"), "xy");
+    let uv = over(pixel, xy("950.", "800."));
+    let crop = plus(xy(".32", ".64"), times(uv, xy(".36", "-.36")));
+    shader(
+        true,
+        uniform(Sampler(), "land"),
+        assign("color", Sample(symbol("land"), crop))
+    )
 }
-fn paint(c: Context,p: Program,t: Texture) -> Bool {
-    viewport(c,0,0,950,800) && activate(p) && uploadImage(t,"atlas-source",true)
-        && integer(p,"land",0) && draw(c,Triangles(),0,3,1)
+
+fn paint(c: Context, p: Program, t: Texture) -> Bool
+{
+    viewport(c, 0, 0, 950, 800) && activate(p)
+        && uploadImage(t, "atlas-source", true) && integer(p, "land", 0)
+        && draw(c, Triangles(), 0, 3, 1)
 }
-fn frame(c: Context) -> Bool {
-    let ok = paint(c,pipeline(c,vertex(),fragment()),texture(c,0,false));
+
+fn frame(c: Context) -> Bool
+{
+    let ok = paint(c, pipeline(c, vertex(), fragment()), texture(c, 0, false));
     let released = dispose(c);
     ok && released
 }
-fn background(canvasId: Text) -> Bool {
-    let c = context(canvasId,true,false);
-    if ready(c) { frame(c) } else { false }
+
+fn background(canvasId: Text) -> Bool
+{
+    let c = context(canvasId, true, false);
+    if ready(c)
+    {
+        frame(c)
+    }
+    else
+    {
+        false
+    }
 }

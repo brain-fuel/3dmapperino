@@ -82,7 +82,12 @@ fn coordinate(c: Cursor) -> Anchor
     }
     else
     {
-        Coordinate(Position(number(lookupField(c, "lat")), number(lookupField(c, "lon"))))
+        Coordinate(
+            Position(
+                number(lookupField(c, "lat")),
+                number(lookupField(c, "lon"))
+            )
+        )
     }
 }
 
@@ -113,12 +118,15 @@ fn rows(c: Cursor, a: Sources) -> Sources
 fn load() -> Gazetteer needs { Input, State }
 {
     let c = input();
-    let version = requireInput(number(lookupField(c, "format_version")) == 2000000000);
+    let version = requireInput(
+        number(lookupField(c, "format_version")) == 2000000000
+    );
     let records = rows(expect(lookupField(c, "places"), 91), Sources_empty());
     let size = requireInput(Sources_len(records) == 1578);
     let g = prepare(records);
     let located = requireInput(
-        Entries_len(Gazetteer_major(g)) == 45 && Entries_len(Gazetteer_secondary(g)) == 1037
+        Entries_len(Gazetteer_major(g)) == 45
+            && Entries_len(Gazetteer_secondary(g)) == 1037
     );
     g
 }
@@ -141,7 +149,11 @@ fn aliases(a: Terms, i: Int, s: Text) -> Text
     }
     else
     {
-        aliases(a, i + 1, join("Terms_push(", s, join(",", quoted(Terms_get(a, i)), ")")))
+        aliases(
+            a,
+            i + 1,
+            join("Terms_push(", s, join(",", quoted(Terms_get(a, i)), ")"))
+        )
     }
 }
 
@@ -155,7 +167,11 @@ fn entry(e: Entry) -> Text
     let id = join(quoted(Entry_id(e)), ",", quoted(Entry_name(e)));
     let pos = pair(Entry_latitudeMicro(e), Entry_longitudeMicro(e));
     let data = pair(Entry_tier(e), Entry_count(e));
-    let end = join(quoted(Entry_verse(e)), ",", aliases(Entry_aliases(e), 0, "Terms_empty()"));
+    let end = join(
+        quoted(Entry_verse(e)),
+        ",",
+        aliases(Entry_aliases(e), 0, "Terms_empty()")
+    );
     join("Entry(", join(join(id, ",", pos), ",", join(data, ",", end)), ")")
 }
 
@@ -171,7 +187,11 @@ fn push(a: Entries, i: Int, end: Int, s: Text) -> Text
             a,
             i + 1,
             end,
-            join("Entries_push(", s, join(",\n        ", entry(Entries_get(a, i)), ")"))
+            join(
+                "Entries_push(",
+                s,
+                join(",\n        ", entry(Entries_get(a, i)), ")")
+            )
         )
     }
 }
@@ -193,7 +213,11 @@ fn groups(a: Entries, i: Int, n: Int, id: Int) -> Text
     }
     else
     {
-        join(head, push(a, i, stop, "a"), cat("\n}\n", groups(a, stop, n, id + 1)))
+        join(
+            head,
+            push(a, i, stop, "a"),
+            cat("\n}\n", groups(a, stop, n, id + 1))
+        )
     }
 }
 
@@ -212,11 +236,18 @@ fn calls(i: Int, n: Int, s: Text) -> Text
 fn emit(g: Gazetteer) -> Text
 {
     let head =
-        "module AtlasRows\nimport AtlasGazetteer (Entries,Entry)\nimport AtlasSearch (Terms)\nexport rows\n\n";
+        "module AtlasRows\nimport AtlasGazetteer (Entries,Entry)\nimport\
+| AtlasSearch (Terms)\nexport rows\n\n";
     let note =
-        "// Preview adapted from Donovan Smith’s gazetteer. CC BY-SA 4.0. See docs/data.md.\n// Latitude and longitude in microdegrees. Order is the stable display priority.\n";
+        "// Preview adapted from Donovan Smith’s gazetteer. CC BY-SA 4.0. See\
+| docs/data.md.\n// Latitude and longitude in microdegrees. Order is the stable\
+| display priority.\n";
     let body = groups(Gazetteer_major(g), 0, 9, 0);
-    let main = join("fn rows() -> Entries {\n    ", calls(0, 5, "Entries_empty()"), "\n}");
+    let main = join(
+        "fn rows() -> Entries {\n    ",
+        calls(0, 5, "Entries_empty()"),
+        "\n}"
+    );
     join(cat(head, note), body, main)
 }
 

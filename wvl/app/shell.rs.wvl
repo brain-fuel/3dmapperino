@@ -1,5 +1,12 @@
 module AtlasShell
 
+import AtlasFeatures (
+    Scene
+)
+import LayerPanel (
+    panelRows,
+    updatePanel
+)
 import DOM (
     Element,
     find,
@@ -64,7 +71,8 @@ export
 fn layer(root: Element, tag: Text, id: Text) -> Element
 {
     let e = node(root, tag, id, "");
-    let place = pin(e, "0", "0") && style(e, "width", "100%") && style(e, "height", "100%");
+    let place = pin(e, "0", "0") && style(e, "width", "100%")
+        && style(e, "height", "100%");
     e
 }
 
@@ -72,99 +80,78 @@ fn tools(root: Element) -> Bool
 {
     let e = node(root, "nav", "tools", "");
     let compass = node(e, "img", "north", "");
-    let rose = setAttr(compass, "src", "/rose.svg") && setAttr(compass, "alt", "North") && style(
-        compass,
-        "width",
-        "34px"
-    ) && style(compass, "margin", "3px auto");
+    let rose = setAttr(compass, "src", "/rose.svg")
+        && setAttr(compass, "alt", "North") && style(compass, "width", "34px")
+        && style(compass, "margin", "3px auto");
     let a = button(e, "plus", "+");
     let b = button(e, "minus", "−");
     let c = button(e, "locate", "◎");
     let d = button(e, "measure", "↔");
-    let alt = label(a, "Zoom in") && label(b, "Zoom out") && label(c, "Center selection") && label(
-        d,
-        "Measure distance"
-    );
-    let type = style(a, "font-size", "21px") && style(b, "font-size", "21px") && style(
-        c,
-        "font-size",
-        "19px"
-    ) && style(d, "font-size", "19px");
-    panel(e) && style(e, "display", "flex") && style(e, "flex-direction", "column") && style(
-        e,
-        "position",
-        "absolute"
-    ) && style(e, "right", "14px")
+    let alt = label(a, "Zoom in") && label(b, "Zoom out")
+        && label(c, "Center selection") && label(d, "Measure distance");
+    let type = style(a, "font-size", "21px") && style(b, "font-size", "21px")
+        && style(c, "font-size", "19px") && style(d, "font-size", "19px");
+    panel(e) && style(e, "display", "flex")
+        && style(e, "flex-direction", "column")
+        && style(e, "position", "absolute") && style(e, "right", "14px")
 }
 
-fn options(root: Element) -> Bool
+fn options(root: Element, scene: Scene) -> Bool
 {
     let e = node(root, "aside", "options", "");
     let title = node(e, "strong", "", "Map layers");
     let text = style(title, "padding", "10px");
-    let a = button(e, "borders", "Historical borders");
-    let b = button(e, "regions", "Geography");
-    let c = button(e, "places", "Places");
-    let d = button(e, "sites", "Site studies");
-    let f = button(e, "contours", "100 m contours");
-    let g = button(e, "roads", "AD 30 roads");
-    let h = button(e, "local", "Regional roads");
+    let choices = panelRows(e, scene);
     let notice = node(
         e,
         "p",
         "",
-        "Dashes mark approximate regions. Roads use an AD 30 source across all dates. Relief is modern."
+        "Select a colored point or shared border to browse its layer. Dashes\
+| mark estimates. Roads use an AD 30 source across all dates. Relief is modern."
     );
-    let note = style(notice, "font", "13px/1.4 system-ui") && style(notice, "margin", "8px");
+    let note = style(notice, "font", "13px/1.4 system-ui")
+        && style(notice, "margin", "8px");
     let credit = link(e, "Map credits · CC BY-SA 4.0", "/borders/credits.txt");
     let terrain = link(e, "Terrain credits", "/terrain-credits.txt");
     let gaz = link(
         e,
         "Places · Donovan Smith",
-        "https://github.com/donovansmith44/your-word-is-truth-interactive-atlas/blob/ec2e7cbaef8405cc35340eda6fccb56d82595e53/LICENSES.md"
+        "https://github.com/donovansmith44/your-word-is-truth-interactive-atlas\
+|/blob/ec2e7cbaef8405cc35340eda6fccb56d82595e53/LICENSES.md"
     );
-    panel(e) && style(e, "position", "absolute") && style(e, "right", "14px") && style(
-        e,
-        "top",
-        "72px"
-    ) && style(e, "flex-direction", "column") && style(e, "gap", "4px") && style(
-        e,
-        "width",
-        "205px"
-    ) && style(e, "max-height", "calc(100% - 100px)") && style(e, "overflow", "auto") && show(
-        "options",
-        false
-    )
+    panel(e) && style(e, "position", "absolute") && style(e, "right", "14px")
+        && style(e, "top", "72px") && style(e, "flex-direction", "column")
+        && style(e, "gap", "4px")
+        && style(e, "width", "min(254px, calc(100vw - 48px))")
+        && style(e, "max-height", "calc(100% - 100px)")
+        && style(e, "overflow", "auto") && show("options", false)
 }
 
 fn header(root: Element) -> Bool
 {
     let e = node(root, "header", "header", "");
     let mark = node(e, "span", "mark", "Bible Atlas");
-    let font = style(mark, "font", "bold 23px Georgia") && style(mark, "padding", "0 14px");
+    let font = style(mark, "font", "bold 23px Georgia")
+        && style(mark, "padding", "0 14px");
     let search = node(e, "input", "search", "");
-    let type = setAttr(search, "type", "search") && label(search, "Search places and roads") &&
-        setAttr(search, "autocomplete", "off");
+    let type = setAttr(search, "type", "search")
+        && label(search, "Search places and roads")
+        && setAttr(search, "autocomplete", "off");
     let watch = on(search, "input");
     let focus = on(search, "focus");
     let blur = on(search, "blur");
-    let box = style(search, "font", "15px system-ui") && style(search, "border", "0") && style(
-        search,
-        "background",
-        "#eeebdf"
-    ) && style(search, "border-radius", "8px") && style(search, "padding", "10px") && style(
-        search,
-        "flex",
-        "1"
-    ) && style(search, "min-width", "0");
+    let box = style(search, "font", "15px system-ui")
+        && style(search, "border", "0")
+        && style(search, "background", "#eeebdf")
+        && style(search, "border-radius", "8px")
+        && style(search, "padding", "10px") && style(search, "flex", "1")
+        && style(search, "min-width", "0");
     let a = button(e, "land", "Land");
     let b = button(e, "globe", "Globe");
     let c = button(e, "layers", "Layers");
-    panel(e) && pin(e, "14px", "14px") && style(e, "display", "flex") && style(
-        e,
-        "align-items",
-        "center"
-    ) && style(e, "gap", "3px") && style(e, "width", "min(620px, calc(100% - 40px))")
+    panel(e) && pin(e, "14px", "14px") && style(e, "display", "flex")
+        && style(e, "align-items", "center") && style(e, "gap", "3px")
+        && style(e, "width", "min(620px, calc(100% - 40px))")
 }
 
 fn dates(parent: Element, i: Int) -> Bool
@@ -204,74 +191,68 @@ fn history(root: Element) -> Bool
     let block = node(e, "div", "period", "");
     let year = node(block, "strong", "year", "");
     let caption = node(block, "div", "caption", "");
-    let type = style(year, "font", "bold 18px Georgia") && style(caption, "font", "12px system-ui")
+    let type = style(year, "font", "bold 18px Georgia")
+        && style(caption, "font", "12px system-ui")
         && style(block, "text-align", "center");
     let slider = node(e, "input", "slider", "");
-    let range = setAttr(slider, "type", "range") && setInt(slider, "min", 0) && setInt(
-        slider,
-        "max",
-        8
-    ) && label(slider, "Historical period");
-    let track = style(slider, "accent-color", ink()) && style(slider, "min-width", "30px") && style(
-        slider,
-        "flex",
-        "1"
-    );
+    let range = setAttr(slider, "type", "range") && setInt(slider, "min", 0)
+        && setInt(slider, "max", 8) && label(slider, "Historical period");
+    let track = style(slider, "accent-color", ink())
+        && style(slider, "min-width", "30px") && style(slider, "flex", "1");
     let listen = on(slider, "input");
     let next = button(e, "later", "›");
     let compare = node(e, "select", "comparison", "");
-    let items = dates(compare, -1) && label(compare, "Compare borders with another date");
+    let items = dates(compare, -1)
+        && label(compare, "Compare borders with another date");
     let selected = on(compare, "change");
-    let actions = label(back, "Earlier period") && label(next, "Later period") && style(
-        back,
-        "font-size",
-        "20px"
-    ) && style(next, "font-size", "20px");
-    let menu = style(compare, "border", "0") && style(compare, "background", "#eee8db") && style(
-        compare,
-        "border-radius",
-        "6px"
-    ) && style(compare, "padding", "8px 3px") && style(compare, "color", "#602748");
-    panel(e) && pin(e, "50%", "auto") && style(e, "transform", "translateX(-50%)") && style(
-        e,
-        "align-items",
-        "center"
-    ) && style(e, "width", "min(530px, calc(100% - 36px))")
+    let actions = label(back, "Earlier period") && label(next, "Later period")
+        && style(back, "font-size", "20px") && style(next, "font-size", "20px");
+    let menu = style(compare, "border", "0")
+        && style(compare, "background", "#eee8db")
+        && style(compare, "border-radius", "6px")
+        && style(compare, "padding", "8px 3px")
+        && style(compare, "color", "#602748");
+    panel(e) && pin(e, "50%", "auto")
+        && style(e, "transform", "translateX(-50%)")
+        && style(e, "align-items", "center")
+        && style(e, "width", "min(530px, calc(100% - 36px))")
 }
 
 fn notices(root: Element) -> Bool
 {
     let e = node(root, "output", "notice", "");
-    let setup = pin(e, "50%", "82px") && style(e, "transform", "translateX(-50%)") && style(
-        e,
-        "font",
-        "600 14px system-ui"
-    ) && style(e, "background", paper()) && style(e, "border-radius", "8px") && style(
-        e,
-        "line-height",
-        "32px"
-    ) && style(e, "white-space", "pre");
+    let setup = pin(e, "50%", "82px")
+        && style(e, "transform", "translateX(-50%)")
+        && style(e, "font", "600 14px system-ui")
+        && style(e, "background", paper()) && style(e, "border-radius", "8px")
+        && style(e, "line-height", "32px") && style(e, "white-space", "pre");
     let scale = node(root, "div", "scale", "");
-    let format = style(scale, "position", "absolute") && style(scale, "right", "18px") && style(
-        scale,
-        "text-align",
-        "center"
-    ) && style(scale, "font", "600 12px system-ui") && style(
-        scale,
-        "text-shadow",
-        "0 0 3px white,0 0 3px white"
-    ) && style(scale, "border-bottom", "2px solid currentColor");
+    let format = style(scale, "position", "absolute")
+        && style(scale, "right", "18px") && style(scale, "text-align", "center")
+        && style(scale, "font", "600 12px system-ui")
+        && style(scale, "text-shadow", "0 0 3px white,0 0 3px white")
+        && style(scale, "border-bottom", "2px solid currentColor");
     let card = node(root, "article", "card", "");
-    panel(card) && pin(card, "14px", "auto") && style(card, "bottom", "14px") && style(
-        card,
-        "align-items",
-        "center"
-    ) && style(card, "gap", "10px") && style(card, "width", "min(366px, calc(100% - 40px))")
+    panel(card) && pin(card, "14px", "auto") && style(card, "bottom", "14px")
+        && style(card, "align-items", "center") && style(card, "gap", "10px")
+        && style(card, "width", "min(366px, calc(100% - 40px))")
 }
 
 fn dimensions() -> Bool
 {
     let narrow = small(sizeX());
+    let compactMenu = style(
+        find("options"),
+        "max-height",
+        if narrow
+        {
+            "max(145px, calc(45vh - 86px))"
+        }
+        else
+        {
+            "calc(100% - 100px)"
+        }
+    );
     let search = find("search");
     let mark = find("mark");
     let surface = find("relief");
@@ -313,62 +294,47 @@ fn dimensions() -> Bool
     setInt(surface, "width", sizeX()) && setInt(surface, "height", sizeY())
 }
 
-fn mount() -> Bool
+fn mount(scene: Scene) -> Bool
 {
     let root = find("app");
-    let size = style(root, "position", "fixed") && style(root, "inset", "0") && style(
-        root,
-        "overflow",
-        "hidden"
-    );
-    let font = style(root, "font", "15px system-ui") && style(root, "color", ink()) && style(
-        root,
-        "background",
-        "#e5d8b7"
-    ) && style(root, "user-select", "none");
+    let size = style(root, "position", "fixed") && style(root, "inset", "0")
+        && style(root, "overflow", "hidden");
+    let font = style(root, "font", "15px system-ui")
+        && style(root, "color", ink()) && style(root, "background", "#e5d8b7")
+        && style(root, "user-select", "none");
     let relief = layer(root, "canvas", "relief");
     let map = layer(root, "canvas", "map");
     let place = layer(root, "div", "labels");
-    let click = style(place, "pointer-events", "none") && style(map, "touch-action", "none") &&
-        style(map, "cursor", "grab") && label(map, "Bible Atlas. Drag to pan or use arrow keys.");
-    let events = subscribed(on(map, "click")) && subscribed(on(map, "dblclick")) && subscribed(
-        on(map, "pointerdown")
-    ) && subscribed(on(map, "pointermove")) && subscribed(on(map, "wheel")) && subscribed(
-        onWindow("window", "pointerup")
-    ) && subscribed(onWindow("window", "pointercancel")) && subscribed(onWindow("window", "resize"))
+    let click = style(place, "pointer-events", "none")
+        && style(map, "touch-action", "none") && style(map, "cursor", "grab")
+        && label(map, "Bible Atlas. Drag to pan or use arrow keys.");
+    let events = subscribed(on(map, "click")) && subscribed(on(map, "dblclick"))
+        && subscribed(on(map, "pointerdown"))
+        && subscribed(on(map, "pointermove")) && subscribed(on(map, "wheel"))
+        && subscribed(onWindow("window", "pointerup"))
+        && subscribed(onWindow("window", "pointercancel"))
+        && subscribed(onWindow("window", "resize"))
         && subscribed(onWindow("window", "keydown"));
-    let controls = tools(root) && history(root) && notices(root) && header(root) && options(root);
+    let controls = tools(root) && history(root) && notices(root) && header(root)
+        && options(root, scene);
     let results = node(root, "div", "results", "");
-    let menu = panel(results) && pin(results, "14px", "72px") && style(
-        results,
-        "flex-direction",
-        "column"
-    ) && style(results, "width", "min(320px, calc(100% - 40px))") && show("results", false);
+    let menu = panel(results) && pin(results, "14px", "72px")
+        && style(results, "flex-direction", "column")
+        && style(results, "width", "min(320px, calc(100% - 40px))")
+        && show("results", false);
     let study = node(root, "section", "study", "");
-    let modal = style(study, "position", "absolute") && style(study, "inset", "0") && style(
-        study,
-        "background",
-        "#f6efdf"
-    ) && show("study", false);
+    let modal = style(study, "position", "absolute")
+        && style(study, "inset", "0") && style(study, "background", "#f6efdf")
+        && show("study", false);
     dimensions()
 }
 
-fn toggles(l: Layers) -> Bool
-{
-    toggle("borders", Layers_borders(l)) && toggle("regions", Layers_regions(l)) && toggle(
-        "places",
-        Layers_places(l)
-    ) && toggle("sites", Layers_sites(l)) && toggle("roads", Layers_roads(l)) && toggle(
-        "local",
-        Layers_regional(l)
-    ) && toggle("contours", Layers_contours(l))
-}
-
-fn sync(s: Atlas) -> Bool
+fn sync(s: Atlas, scene: Scene) -> Bool
 {
     let t = timeline(s);
     let world = Camera_zoom(Atlas_camera(s)) < 3000000000;
-    let card = !measuring(s) && cases(Atlas_selected(s), Nothing(), false, _, true);
+    let card = !measuring(s)
+        && cases(Atlas_selected(s), Nothing(), false, _, true);
     let stack = card && sizeX() < 1010;
     let compact = small(sizeX());
     let bottom = if stack
@@ -394,15 +360,13 @@ fn sync(s: Atlas) -> Bool
     {
         74
     };
-    let labels = set("year", Timeline_label(t)) && set("caption", Timeline_caption(t)) && label(
-        find("slider"),
-        Timeline_detail(t)
-    );
-    let dates = setValue(find("slider"), decimal(Atlas_period(s))) && setValue(
-        find("comparison"),
-        decimal(Atlas_compare(s))
-    );
-    let pos = style(find("time"), "bottom", px(bottom)) && style(find("tools"), "bottom", px(tools))
+    let labels = set("year", Timeline_label(t))
+        && set("caption", Timeline_caption(t))
+        && label(find("slider"), Timeline_detail(t));
+    let dates = setValue(find("slider"), decimal(Atlas_period(s)))
+        && setValue(find("comparison"), decimal(Atlas_compare(s)));
+    let pos = style(find("time"), "bottom", px(bottom))
+        && style(find("tools"), "bottom", px(tools))
         && style(find("scale"), "bottom", px(tools - 34));
     let wide = style(
         find("time"),
@@ -416,7 +380,7 @@ fn sync(s: Atlas) -> Bool
             "50%"
         }
     );
-    let flags = toggles(Atlas_layers(s)) && toggle("land", !world) && toggle("globe", world) &&
-        toggle("measure", measuring(s));
+    let flags = updatePanel(scene) && toggle("land", !world)
+        && toggle("globe", world) && toggle("measure", measuring(s));
     show("time", Timeline_visible(t)) && show("card", card)
 }

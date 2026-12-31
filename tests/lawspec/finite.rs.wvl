@@ -79,7 +79,8 @@ fn atlasChecks() -> Bool
 {
     let d = Domain(-4, 12);
     let fault = equivalent(d, 17, expected, broken);
-    passed(equivalent(d, 17, expected, actual)) && passed(idempotent(d, 17, actual))
+    passed(equivalent(d, 17, expected, actual))
+        && passed(idempotent(d, 17, actual))
         && passed(leftInverse(Domain(0, 2), 3, previous, next))
         && passed(satisfies(Domain(0, stops() - 2), 8, ordered))
         && cases(

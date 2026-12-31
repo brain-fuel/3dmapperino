@@ -1,0 +1,127 @@
+module PickingRegression
+
+import AtlasFeatures (
+    Scene,
+    Point,
+    Feature,
+    Features,
+    Edge,
+    Edges,
+    Source,
+    blank,
+    attach,
+    advance,
+    changeDate,
+    count,
+    focus
+)
+import AtlasLayers (
+    Kind,
+    Entry,
+    current,
+    enabled
+)
+import AtlasGeo (
+    Frame
+)
+import AtlasViewport (
+    lens
+)
+import AtlasPicking (
+    Hit,
+    hit,
+    selectHit,
+    toggleLayer
+)
+import LayerInk (
+    drawLayers
+)
+import Browser (
+    pi,
+    f,
+    div
+)
+import DOM (
+    Canvas,
+    canvas,
+    clear
+)
+import SurveyCanvas (
+    surface,
+    pixel,
+    clearAt,
+    report
+)
+
+export
+    main,
+    ocean
+
+fn stations(year: Int) -> Features
+{
+    let p = Feature("Buoy", Point(-155000000, 0), 2, Edges_empty());
+    Features_push(Features_empty(), p)
+}
+
+fn survey(year: Int) -> Features
+{
+    let e = Edge(Point(175000000, 0), Point(-125000000, 0));
+    let line = Edges_push(Edges_empty(), e);
+    let transect = Feature("Transect", Point(-155000000, 30000000), 3, line);
+    if year == 2021
+    {
+        Features_push(stations(year), transect)
+    }
+    else
+    {
+        Features_empty()
+    }
+}
+
+fn ocean() -> Scene
+{
+    let base = Entry("buoys", "Buoys", Overlay(), true);
+    let top = Entry("research", "Research", Overlay(), false);
+    let s = attach(blank(2021), Source(base, "#dd3300", stations));
+    attach(s, Source(top, "#116633", survey))
+}
+
+fn base(c: Canvas, b: Frame, s: Scene) -> Bool
+{
+    clear(c) && drawLayers(c, b, s) && pixel(c, 200, 200, 221, 51, 0)
+        && Hit_id(hit(s, b, 200, 200)) == "buoys" && clearAt(c, 250, 200)
+        && Hit_index(hit(s, b, 250, 200)) == -1
+}
+
+fn selected(s: Scene, name: Text) -> Bool
+{
+    current(Scene_catalog(s)) == "research"
+        && enabled(Scene_catalog(s), "buoys") && count(s) == 2
+        && Scene_index(s) >= 0 && Feature_label(focus(s)) == name
+}
+
+fn traced(c: Canvas, b: Frame, s: Scene) -> Bool
+{
+    let h = hit(s, b, 250, 200);
+    let picked = selectHit(s, h);
+    let next = advance(picked, 1);
+    let later = changeDate(picked, 2022);
+    selected(s, "Buoy") && clear(c) && drawLayers(c, b, s)
+        && pixel(c, 250, 200, 17, 102, 51) && clearAt(c, 200, 106)
+        && Hit_id(h) == "research" && Hit_index(h) == 1
+        && selected(picked, "Transect") && clear(c) && drawLayers(c, b, picked)
+        && pixel(c, 200, 100, 17, 102, 51) && !clearAt(c, 200, 106)
+        && Hit_index(hit(picked, b, 200, 100)) == 1 && selected(next, "Buoy")
+        && selected(advance(next, -1), "Transect")
+        && base(c, b, toggleLayer(picked, "research"))
+        && Scene_index(selectHit(later, h)) == -1 && base(c, b, later)
+}
+
+fn main() -> Bool
+{
+    let c = canvas(surface());
+    let b = lens(-155000000, 0, 400, 400, div(pi(), f(900000)));
+    let s = ocean();
+    let shown = toggleLayer(s, "research");
+    report("Picking", base(c, b, s) && traced(c, b, shown) && base(c, b, s))
+}

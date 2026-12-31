@@ -1,0 +1,168 @@
+module LayerInk
+
+import AtlasFeatures (
+    Scene,
+    Point,
+    Feature,
+    Features,
+    Edge,
+    Edges,
+    color,
+    items,
+    drawn
+)
+import AtlasLayers (
+    Entry,
+    current,
+    size,
+    at
+)
+import AtlasGeo (
+    Frame,
+    Pixel,
+    Projection,
+    project,
+    micro
+)
+import Browser (
+    f,
+    f64New
+)
+import CanvasPaths (
+    dash
+)
+import DOM (
+    Canvas,
+    begin,
+    moveTo,
+    lineTo,
+    stroke,
+    circle,
+    fill
+)
+
+export
+    drawLayers
+
+fn pixel(b: Frame, p: Point) -> Projection
+{
+    project(b, micro(Point_longitudeMicro(p), Point_latitudeMicro(p)))
+}
+
+fn segment(c: Canvas, a: Projection, b: Projection) -> Bool
+{
+    cases(
+        a,
+        Hidden(), true,
+        Shown(p), cases(
+            b,
+            Hidden(), true,
+            Shown(q), moveTo(c, Pixel_x(p), Pixel_y(p))
+                && lineTo(c, Pixel_x(q), Pixel_y(q))
+        )
+    )
+}
+
+fn edge(c: Canvas, b: Frame, e: Edge) -> Bool
+{
+    segment(c, pixel(b, Edge_start(e)), pixel(b, Edge_finish(e)))
+}
+
+fn lines(c: Canvas, b: Frame, es: Edges, i: Int, j: Int) -> Bool
+{
+    let mid = (i + j) / 2;
+    if i == j
+    {
+        true
+    }
+    else
+    {
+        if i == mid
+        {
+            edge(c, b, Edges_get(es, i))
+        }
+        else
+        {
+            lines(c, b, es, i, mid) && lines(c, b, es, mid, j)
+        }
+    }
+}
+
+fn pin(c: Canvas, p: Projection, ink: Text, active: Bool) -> Bool
+{
+    cases(
+        p,
+        Hidden(), true,
+        Shown(q), begin(c) && circle(
+            c,
+            Pixel_x(q),
+            Pixel_y(q),
+            f(
+                if active
+                {
+                    7
+                }
+                else
+                {
+                    4
+                }
+            )
+        ) && fill(c, ink) && stroke(c, "#fffbee", f(2))
+    )
+}
+
+fn feature(c: Canvas, b: Frame, x: Feature, ink: Text, active: Bool) -> Bool
+{
+    let es = Feature_edges(x);
+    let w = if active
+    {
+        5
+    }
+    else
+    {
+        3
+    };
+    let trace = Edges_len(es) == 0
+        || (
+        begin(c) && lines(c, b, es, 0, Edges_len(es))
+            && stroke(c, "#fff8e1", f(w + 2)) && stroke(c, ink, f(w))
+    );
+    trace && pin(c, pixel(b, Feature_center(x)), ink, active)
+}
+
+fn features(c: Canvas, b: Frame, fs: Features, ink: Text, index: Int, i: Int) ->
+    Bool
+{
+    i == Features_len(fs)
+        || (
+        feature(c, b, Features_get(fs, i), ink, index == i)
+            && features(c, b, fs, ink, index, i + 1)
+    )
+}
+
+fn paint(c: Canvas, b: Frame, s: Scene, id: Text) -> Bool
+{
+    let focused = if current(Scene_catalog(s)) == id
+    {
+        Scene_index(s)
+    }
+    else
+    {
+        -1
+    };
+    !drawn(s, id) || features(c, b, items(s, id), color(s, id), focused, 0)
+}
+
+fn each(c: Canvas, b: Frame, s: Scene, i: Int) -> Bool
+{
+    i == size(Scene_catalog(s))
+        || (
+        paint(c, b, s, Entry_id(at(Scene_catalog(s), i)))
+            && each(c, b, s, i + 1)
+    )
+}
+
+fn drawLayers(c: Canvas, b: Frame, s: Scene) -> Bool
+{
+    dash(c, f64New(0), f(0)) && each(c, b, s, 0)
+}

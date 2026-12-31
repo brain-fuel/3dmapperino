@@ -1,0 +1,295 @@
+module Bindings
+
+import AtlasLayers (
+    Entry,
+    Kind,
+    Catalog,
+    empty,
+    inject,
+    remove,
+    select,
+    step,
+    toggle,
+    current,
+    size,
+    at
+)
+import AtlasFeatures (
+    Scene,
+    Source,
+    Features,
+    Feature,
+    Point,
+    Edges,
+    attach,
+    blank,
+    provide,
+    activate,
+    changeDate,
+    advance,
+    focus,
+    drawn,
+    count,
+    refreshSnapshot
+)
+
+export
+    Data_Scene,
+    Data_View,
+    bind_scene,
+    bind_view,
+    bind_activate,
+    bind_navigate,
+    bind_dateAt,
+    bind_refresh,
+    Data_Catalog,
+    Data_Kind,
+    Data_Layer,
+    bind_empty,
+    bind_inject,
+    bind_remove,
+    bind_select,
+    bind_step,
+    bind_toggle,
+    bind_current,
+    bind_entries,
+    List_Layer
+
+enum Data_Kind
+{
+    Tag_Relief,
+    Tag_Contours,
+    Tag_Topology,
+    Tag_Borders,
+    Tag_Regions,
+    Tag_Places,
+    Tag_Sites,
+    Tag_Roads,
+    Tag_LocalRoads,
+    Tag_Overlay
+}
+
+struct Data_Layer
+{
+    id: Text,
+    label: Text,
+    kind: Data_Kind,
+    visible: Bool
+}
+
+type List_Layer = Vec<Data_Layer>
+
+struct Data_Catalog
+{
+    value: Catalog
+}
+
+struct Data_View
+{
+    selected: Text,
+    showing: Bool,
+    count: Int,
+    index: Int,
+    name: Text,
+    longitude: Int,
+    latitude: Int,
+    zoom: Int
+}
+
+struct Data_Scene
+{
+    value: Scene
+}
+
+fn bind_empty() -> Data_Catalog
+{
+    Data_Catalog(empty())
+}
+
+fn bind_inject(c: Data_Catalog, l: Data_Layer) -> Data_Catalog
+{
+    let layer = Entry(
+        Data_Layer_id(l),
+        Data_Layer_label(l),
+        kind(Data_Layer_kind(l)),
+        Data_Layer_visible(l)
+    );
+    Data_Catalog(inject(Data_Catalog_value(c), layer))
+}
+
+fn bind_remove(c: Data_Catalog, id: Text) -> Data_Catalog
+{
+    Data_Catalog(remove(Data_Catalog_value(c), id))
+}
+
+fn bind_select(c: Data_Catalog, id: Text) -> Data_Catalog
+{
+    Data_Catalog(select(Data_Catalog_value(c), id))
+}
+
+fn bind_step(c: Data_Catalog, delta: Int) -> Data_Catalog
+{
+    Data_Catalog(step(Data_Catalog_value(c), delta))
+}
+
+fn bind_toggle(c: Data_Catalog, id: Text) -> Data_Catalog
+{
+    Data_Catalog(toggle(Data_Catalog_value(c), id))
+}
+
+fn bind_current(c: Data_Catalog) -> Text
+{
+    current(Data_Catalog_value(c))
+}
+
+fn bind_entries(c: Data_Catalog) -> List_Layer
+{
+    observe(Data_Catalog_value(c), 0, List_Layer_empty())
+}
+
+fn observe(c: Catalog, i: Int, layers: List_Layer) -> List_Layer
+{
+    if i == size(c)
+    {
+        layers
+    }
+    else
+    {
+        appendEntry(c, i, layers)
+    }
+}
+
+fn appendEntry(c: Catalog, i: Int, layers: List_Layer) -> List_Layer
+{
+    let e = at(c, i);
+    let layer = Data_Layer(
+        Entry_id(e),
+        Entry_label(e),
+        tag(Entry_kind(e)),
+        Entry_visible(e)
+    );
+    observe(c, i + 1, List_Layer_push(layers, layer))
+}
+
+fn kind(k: Data_Kind) -> Kind
+{
+    cases(
+        k,
+        Tag_Relief(), Relief(),
+        Tag_Contours(), Contours(),
+        Tag_Topology(), Topology(),
+        Tag_Borders(), Borders(),
+        Tag_Regions(), Regions(),
+        Tag_Places(), Places(),
+        Tag_Sites(), Sites(),
+        Tag_Roads(), Roads(),
+        Tag_LocalRoads(), LocalRoads(),
+        Tag_Overlay(), Overlay()
+    )
+}
+
+fn tag(k: Kind) -> Data_Kind
+{
+    cases(
+        k,
+        Relief(), Tag_Relief(),
+        Contours(), Tag_Contours(),
+        Topology(), Tag_Topology(),
+        Borders(), Tag_Borders(),
+        Regions(), Tag_Regions(),
+        Places(), Tag_Places(),
+        Sites(), Tag_Sites(),
+        Roads(), Tag_Roads(),
+        LocalRoads(), Tag_LocalRoads(),
+        Overlay(), Tag_Overlay()
+    )
+}
+
+fn dated(date: Int) -> Features
+{
+    Features_push(
+        Features_empty(),
+        Feature("Dated", Point(date, 0), 3, Edges_empty())
+    )
+}
+
+fn bind_scene(tagged: Data_Kind, date: Int) -> Data_Scene
+{
+    let base = Source(Entry("base", "Base", kind(tagged), true), "blue", dated);
+    let points = Features_push(
+        Features_empty(),
+        Feature("Start", Point(11, 12), 4, Edges_empty())
+    );
+    let path = Features_push(
+        points,
+        Feature("End", Point(21, 22), 7, Edges_empty())
+    );
+    Data_Scene(
+        provide(
+            attach(blank(date), base),
+            Entry("detail", "Detail", kind(tagged), false),
+            "red",
+            path
+        )
+    )
+}
+
+fn bind_view(s: Data_Scene) -> Data_View
+{
+    let v = Data_Scene_value(s);
+    let key = current(Scene_catalog(v));
+    if Scene_index(v) < 0
+    {
+        Data_View(key, drawn(v, key), count(v), Scene_index(v), "", 0, 0, 0)
+    }
+    else
+    {
+        observed(v, key, focus(v))
+    }
+}
+
+fn observed(s: Scene, key: Text, f: Feature) -> Data_View
+{
+    let center = Feature_center(f);
+    Data_View(
+        key,
+        drawn(s, key),
+        count(s),
+        Scene_index(s),
+        Feature_label(f),
+        Point_longitudeMicro(center),
+        Point_latitudeMicro(center),
+        Feature_zoom(f)
+    )
+}
+
+fn bind_activate(s: Data_Scene, id: Text) -> Data_Scene
+{
+    Data_Scene(activate(Data_Scene_value(s), id))
+}
+
+fn bind_navigate(s: Data_Scene, delta: Int) -> Data_Scene
+{
+    Data_Scene(advance(Data_Scene_value(s), delta))
+}
+
+fn bind_dateAt(s: Data_Scene, date: Int) -> Data_Scene
+{
+    Data_Scene(changeDate(Data_Scene_value(s), date))
+}
+
+fn bind_refresh(s: Data_Scene, request: Data_Scene, id: Text) -> Data_Scene
+{
+    let reply = Features_push(
+        Features_empty(),
+        Feature("New", Point(31, 32), 8, Edges_empty())
+    );
+    Data_Scene(
+        refreshSnapshot(
+            Data_Scene_value(s),
+            id,
+            Scene_revision(Data_Scene_value(request)),
+            reply
+        )
+    )
+}

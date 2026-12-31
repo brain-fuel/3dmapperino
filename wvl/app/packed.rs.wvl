@@ -95,7 +95,10 @@ fn vectors(r: Lines, i: Int, out: Vectors) -> Vectors
 
 fn country(a: Boundary) -> Country
 {
-    let p = Position(Boundary_latitude(a) * 100000, Boundary_longitude(a) * 100000);
+    let p = Position(
+        Boundary_latitude(a) * 100000,
+        Boundary_longitude(a) * 100000
+    );
     Country(
         Area(Boundary_id(a), p),
         Boundary_context(a),
@@ -117,7 +120,11 @@ fn pack(a: Boundaries, i: Int, out: Countries) -> Countries
 
 fn path(r: Route) -> WayLine
 {
-    WayLine(road(Route_legend(r), Route_part(r)), Route_part(r), line(Route_line(r)))
+    WayLine(
+        road(Route_legend(r), Route_part(r)),
+        Route_part(r),
+        line(Route_line(r))
+    )
 }
 
 fn ways(a: Routes, i: Int, out: Ways) -> Ways

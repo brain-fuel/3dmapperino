@@ -1,71 +1,286 @@
 module AtlasMap
-import Browser (Float64, F64Buffer, f, mul, div, roundInt, f64New, f64Set)
-import AtlasGeo (Point, View, Size, Pixel, Frame, Projection, frame, project)
-import AtlasPaths (index)
-import AtlasGazetteer (Entries, Entry)
-import AtlasSearch (PlacesIndex, preparePlace, search, Hits)
-import AtlasControls (start, resize)
-import atlas (Position, Camera, Atlas, Action, Selection, update)
-export MapModel, Places, Lookup, openMap, windowSize, send, camera, center, view, viewFrame, position, coordinate, milli, ticks, number, screen, focus, selected, find, query, preparePlaces, withPlaces, projectEntry, entryPosition
+
+import Browser (
+    Float64,
+    F64Buffer,
+    f,
+    mul,
+    div,
+    roundInt,
+    f64New,
+    f64Set
+)
+import AtlasGeo (
+    Point,
+    View,
+    Size,
+    Pixel,
+    Frame,
+    Projection,
+    frame,
+    project
+)
+import AtlasPaths (
+    index
+)
+import AtlasGazetteer (
+    Entries,
+    Entry
+)
+import AtlasSearch (
+    PlacesIndex,
+    preparePlace,
+    search,
+    Hits
+)
+import AtlasControls (
+    start,
+    resize
+)
+import atlas (
+    Position,
+    Camera,
+    Atlas,
+    Action,
+    Selection,
+    update
+)
+
+export
+    MapModel,
+    Places,
+    Lookup,
+    openMap,
+    windowSize,
+    send,
+    camera,
+    center,
+    view,
+    viewFrame,
+    position,
+    coordinate,
+    milli,
+    ticks,
+    number,
+    screen,
+    focus,
+    selected,
+    find,
+    query,
+    preparePlaces,
+    withPlaces,
+    projectEntry,
+    entryPosition
 
 // Event transitions retain the spatial index and folded keys until the
 // caller supplies new rows. Entry coordinates are integer microdegrees.
-type Lookup = Map<Text,Int>
-struct Places { entries: Entries, byId: Lookup, searchIndex: PlacesIndex, xyz: F64Buffer }
-struct MapModel { state: Atlas, width: Int, height: Int, places: Places, loaded: Bool }
-struct Build { keys: PlacesIndex, byId: Lookup }
-fn number(n: Int) -> Float64 { div(f(n),f(1000000000)) }
-fn ticks(n: Float64) -> Int { roundInt(mul(n,f(1000000000))) }
-fn milli(n: Float64) -> Int { roundInt(mul(n,f(1000))) }
-fn coordinate(p: Position) -> Point { Point(number(Position_latitude(p)),number(Position_longitude(p))) }
-fn position(p: Point) -> Position { Position(ticks(Point_lat(p)),ticks(Point_lon(p))) }
-fn camera(v: View) -> Camera { Camera(position(View_center(v)),ticks(View_zoom(v))) }
-fn view(m: MapModel) -> View {
+type Lookup = Map<Text,
+    Int>
+
+struct Places
+{
+    entries: Entries,
+    byId: Lookup,
+    searchIndex: PlacesIndex,
+    xyz: F64Buffer
+}
+
+struct MapModel
+{
+    state: Atlas,
+    width: Int,
+    height: Int,
+    places: Places,
+    loaded: Bool
+}
+
+struct Build
+{
+    keys: PlacesIndex,
+    byId: Lookup
+}
+
+fn number(n: Int) -> Float64
+{
+    div(f(n), f(1000000000))
+}
+
+fn ticks(n: Float64) -> Int
+{
+    roundInt(mul(n, f(1000000000)))
+}
+
+fn milli(n: Float64) -> Int
+{
+    roundInt(mul(n, f(1000)))
+}
+
+fn coordinate(p: Position) -> Point
+{
+    Point(number(Position_latitude(p)), number(Position_longitude(p)))
+}
+
+fn position(p: Point) -> Position
+{
+    Position(ticks(Point_lat(p)), ticks(Point_lon(p)))
+}
+
+fn camera(v: View) -> Camera
+{
+    Camera(position(View_center(v)), ticks(View_zoom(v)))
+}
+
+fn view(m: MapModel) -> View
+{
     let cam = Atlas_camera(MapModel_state(m));
-    View(coordinate(Camera_center(cam)),number(Camera_zoom(cam)))
+    View(coordinate(Camera_center(cam)), number(Camera_zoom(cam)))
 }
-fn screen(m: MapModel) -> Size { Size(f(MapModel_width(m)),f(MapModel_height(m))) }
-fn center(m: MapModel) -> Pixel { Pixel(div(f(MapModel_width(m)),f(2)),div(f(MapModel_height(m)),f(2))) }
-fn viewFrame(m: MapModel) -> Frame { frame(view(m),screen(m)) }
-fn entryPosition(e: Entry) -> Position { Position(Entry_latitudeMicro(e)*1000,Entry_longitudeMicro(e)*1000) }
-fn projectEntry(basis: Frame,e: Entry) -> Projection { project(basis,coordinate(entryPosition(e))) }
-fn put(build: Build, e: Entry, grid: F64Buffer, i: Int) -> Build {
+
+fn screen(m: MapModel) -> Size
+{
+    Size(f(MapModel_width(m)), f(MapModel_height(m)))
+}
+
+fn center(m: MapModel) -> Pixel
+{
+    Pixel(div(f(MapModel_width(m)), f(2)), div(f(MapModel_height(m)), f(2)))
+}
+
+fn viewFrame(m: MapModel) -> Frame
+{
+    frame(view(m), screen(m))
+}
+
+fn entryPosition(e: Entry) -> Position
+{
+    Position(Entry_latitudeMicro(e) * 1000, Entry_longitudeMicro(e) * 1000)
+}
+
+fn projectEntry(basis: Frame, e: Entry) -> Projection
+{
+    project(basis, coordinate(entryPosition(e)))
+}
+
+fn put(build: Build, e: Entry, grid: F64Buffer, i: Int) -> Build
+{
     let p = coordinate(entryPosition(e));
-    let x = f64Set(grid,i*2,Point_lon(p));
-    let y = f64Set(grid,i*2+1,Point_lat(p));
-    let term = preparePlace(Entry_id(e),Entry_name(e),Entry_aliases(e));
-    Build(PlacesIndex_push(Build_keys(build),term),Lookup_put(Build_byId(build),Entry_id(e),i))
+    let x = f64Set(grid, i * 2, Point_lon(p));
+    let y = f64Set(grid, i * 2 + 1, Point_lat(p));
+    let term = preparePlace(Entry_id(e), Entry_name(e), Entry_aliases(e));
+    Build(
+        PlacesIndex_push(Build_keys(build), term),
+        Lookup_put(Build_byId(build), Entry_id(e), i)
+    )
 }
-fn populate(build: Build, rows: Entries, grid: F64Buffer, lo: Int, hi: Int) -> Build {
-    let mid = (lo+hi)/2;
-    let left = if lo == mid { build } else { populate(build,rows,grid,lo,mid) };
-    if lo == hi { build } else { if lo == mid { put(build,Entries_get(rows,lo),grid,lo) }
-    else { populate(left,rows,grid,mid,hi) } }
+
+fn populate(build: Build, rows: Entries, grid: F64Buffer, lo: Int, hi: Int) ->
+    Build
+{
+    let mid = (lo + hi) / 2;
+    let left = if lo == mid
+    {
+        build
+    }
+    else
+    {
+        populate(build, rows, grid, lo, mid)
+    };
+    if lo == hi
+    {
+        build
+    }
+    else
+    {
+        if lo == mid
+        {
+            put(build, Entries_get(rows, lo), grid, lo)
+        }
+        else
+        {
+            populate(left, rows, grid, mid, hi)
+        }
+    }
 }
-fn preparePlaces(rows: Entries) -> Places {
-    let grid = f64New(Entries_len(rows)*2);
-    let build = populate(Build(PlacesIndex_empty(),Lookup_empty()),rows,grid,0,Entries_len(rows));
-    Places(rows,Build_byId(build),Build_keys(build),index(grid))
+
+fn preparePlaces(rows: Entries) -> Places
+{
+    let grid = f64New(Entries_len(rows) * 2);
+    let build = populate(
+        Build(PlacesIndex_empty(), Lookup_empty()),
+        rows,
+        grid,
+        0,
+        Entries_len(rows)
+    );
+    Places(rows, Build_byId(build), Build_keys(build), index(grid))
 }
-fn openMap(width: Int,height: Int,year: Int,world: Bool,rows: Entries,loaded: Bool) -> MapModel requires { width > 0 && height > 0 } {
-    MapModel(start(width,height,year,world),width,height,preparePlaces(rows),loaded)
+
+fn openMap(
+    width: Int,
+    height: Int,
+    year: Int,
+    world: Bool,
+    rows: Entries,
+    loaded: Bool
+) -> MapModel
+    requires
+    {
+        width > 0 && height > 0
+    }
+{
+    MapModel(
+        start(width, height, year, world),
+        width,
+        height,
+        preparePlaces(rows),
+        loaded
+    )
 }
-fn withPlaces(m: MapModel,rows: Entries) -> MapModel {
-    with_MapModel_loaded(with_MapModel_places(m,preparePlaces(rows)),true)
+
+fn withPlaces(m: MapModel, rows: Entries) -> MapModel
+{
+    with_MapModel_loaded(with_MapModel_places(m, preparePlaces(rows)), true)
 }
-fn send(m: MapModel,action: Action) -> MapModel {
-    with_MapModel_state(m,update(MapModel_state(m),action))
+
+fn send(m: MapModel, action: Action) -> MapModel
+{
+    with_MapModel_state(m, update(MapModel_state(m), action))
 }
-fn windowSize(m: MapModel,width: Int,height: Int) -> MapModel requires { width > 0 && height > 0 } {
-    let cam = resize(Atlas_camera(MapModel_state(m)),width,height);
-    send(with_MapModel_width(with_MapModel_height(m,height),width),Move(cam))
+
+fn windowSize(m: MapModel, width: Int, height: Int) -> MapModel
+    requires
+    {
+        width > 0 && height > 0
+    }
+{
+    let cam = resize(Atlas_camera(MapModel_state(m)), width, height);
+    send(with_MapModel_width(with_MapModel_height(m, height), width), Move(cam))
 }
-fn find(m: MapModel,id: Text) -> Int {
+
+fn find(m: MapModel, id: Text) -> Int
+{
     let table = Places_byId(MapModel_places(m));
-    if Lookup_has(table,id) { Lookup_get(table,id) } else { -1 }
+    if Lookup_has(table, id)
+    {
+        Lookup_get(table, id)
+    }
+    else
+    {
+        -1
+    }
 }
-fn selected(m: MapModel) -> Int { cases(Atlas_selected(MapModel_state(m)),Place(id),find(m,id),_,-1) }
-fn focus(m: MapModel,i: Int,z: Int) -> Camera {
-    Camera(entryPosition(Entries_get(Places_entries(MapModel_places(m)),i)),z)
+
+fn selected(m: MapModel) -> Int
+{
+    cases(Atlas_selected(MapModel_state(m)), Place(id), find(m, id), _, -1)
 }
-fn query(m: MapModel,s: Text) -> Hits { search(Places_searchIndex(MapModel_places(m)),s) }
+
+fn focus(m: MapModel, i: Int, z: Int) -> Camera
+{
+    Camera(entryPosition(Entries_get(Places_entries(MapModel_places(m)), i)), z)
+}
+
+fn query(m: MapModel, s: Text) -> Hits
+{
+    search(Places_searchIndex(MapModel_places(m)), s)
+}

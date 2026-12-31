@@ -183,7 +183,8 @@ fn between(a: Int, b: Int, p: Int) -> Bool
 
 fn box(a: Vertex, b: Vertex, p: Vertex) -> Bool
 {
-    between(Vertex_x(a), Vertex_x(b), Vertex_x(p)) && between(Vertex_y(a), Vertex_y(b), Vertex_y(p))
+    between(Vertex_x(a), Vertex_x(b), Vertex_x(p))
+        && between(Vertex_y(a), Vertex_y(b), Vertex_y(p))
 }
 
 fn on(a: Vertex, b: Vertex, p: Vertex) -> Bool
@@ -198,12 +199,14 @@ fn opposite(x: Int, y: Int) -> Bool
 
 fn across(a: Vertex, b: Vertex, c: Vertex, d: Vertex) -> Bool
 {
-    opposite(turn(a, b, c), turn(a, b, d)) && opposite(turn(c, d, a), turn(c, d, b))
+    opposite(turn(a, b, c), turn(a, b, d))
+        && opposite(turn(c, d, a), turn(c, d, b))
 }
 
 fn touches(a: Vertex, b: Vertex, c: Vertex, d: Vertex) -> Bool
 {
-    on(a, b, c) || on(a, b, d) || on(c, d, a) || on(c, d, b) || across(a, b, c, d)
+    on(a, b, c) || on(a, b, d) || on(c, d, a) || on(c, d, b)
+        || across(a, b, c, d)
 }
 
 fn gcd(a: Int, b: Int) -> Int
@@ -231,7 +234,12 @@ fn crossing(a: Vertex, b: Vertex, x: Int, y: Int) -> Node
     }
     else
     {
-        Junction(Vertex(Vertex_x(a) + (dx(a, b) / d) * n, Vertex_y(a) + (dy(a, b) / d) * n))
+        Junction(
+            Vertex(
+                Vertex_x(a) + (dx(a, b) / d) * n,
+                Vertex_y(a) + (dy(a, b) / d) * n
+            )
+        )
     }
 }
 
@@ -242,7 +250,8 @@ fn middle(a: Vertex, b: Vertex, p: Vertex) -> Bool
 
 fn node(a: Vertex, b: Vertex, c: Vertex, d: Vertex) -> Node
 {
-    if !valid(a) || !valid(b) || !valid(c) || !valid(d) || same(a, b) || same(c, d)
+    if !valid(a) || !valid(b) || !valid(c) || !valid(d) || same(a, b)
+        || same(c, d)
     {
         BadSegment()
     }
@@ -256,8 +265,8 @@ fn node(a: Vertex, b: Vertex, c: Vertex, d: Vertex) -> Node
         {
             if turn(a, b, c) == 0 && turn(a, b, d) == 0
                 && (
-                middle(a, b, c) || middle(a, b, d) || middle(c, d, a) || middle(c, d, b)
-                    || (on(a, b, c) && on(a, b, d))
+                middle(a, b, c) || middle(a, b, d) || middle(c, d, a)
+                    || middle(c, d, b) || (on(a, b, c) && on(a, b, d))
             )
             {
                 Overlap()
@@ -408,7 +417,12 @@ fn build(arcs: Arcs, keys: Ring, i: Int, out: Chain) -> Chain
     }
     else
     {
-        build(arcs, keys, i + 1, append(arcs, Ring_get(keys, i), Chain_points(out)))
+        build(
+            arcs,
+            keys,
+            i + 1,
+            append(arcs, Ring_get(keys, i), Chain_points(out))
+        )
     }
 }
 
@@ -428,7 +442,12 @@ fn intersects(a: Arc, i: Int, b: Arc, lo: Int, hi: Int) -> Bool
     {
         if hi - lo == 1
         {
-            touches(Arc_get(a, i), Arc_get(a, i + 1), Arc_get(b, lo), Arc_get(b, lo + 1))
+            touches(
+                Arc_get(a, i),
+                Arc_get(a, i + 1),
+                Arc_get(b, lo),
+                Arc_get(b, lo + 1)
+            )
         }
         else
         {
@@ -476,7 +495,8 @@ fn folded(a: Arc, i: Int) -> Bool
     let p = Arc_get(a, i);
     let q = Arc_get(a, i + 1);
     let r = Arc_get(a,(i + 2) % (Arc_len(a) - 1));
-    same(p, q) || on(p, q, r) || on(q, r, p) || (i + 2 < Arc_len(a) && folded(a, i + 1))
+    same(p, q) || on(p, q, r) || on(q, r, p)
+        || (i + 2 < Arc_len(a) && folded(a, i + 1))
 }
 
 fn close(a: Arc) -> Chain
@@ -578,7 +598,11 @@ fn outside(a: Arc, b: Arc) -> Bool
 
 fn apart(arcs: Arcs, holes: Rings, i: Int, h: Arc) -> Bool
 {
-    i == 0 || (outside(h, points(arcs, Rings_get(holes, i - 1))) && apart(arcs, holes, i - 1, h))
+    i == 0
+        || (
+        outside(h, points(arcs, Rings_get(holes, i - 1)))
+            && apart(arcs, holes, i - 1, h)
+    )
 }
 
 fn verifyHole(arcs: Arcs, shell: Arc, holes: Rings, i: Int) -> Text
@@ -683,7 +707,10 @@ fn scan(arcs: Arcs, f: Face, a: Arc, i: Int, j: Int) -> Search
         (Vertex_x(p) + Vertex_x(q) + Vertex_x(r)) / 3,
         (Vertex_y(p) + Vertex_y(q) + Vertex_y(r)) / 3
     );
-    let candidate = Vertex(Vertex_x(p) + dx(p, q) / 2, Vertex_y(p) + dy(p, q) / 2);
+    let candidate = Vertex(
+        Vertex_x(p) + dx(p, q) / 2,
+        Vertex_y(p) + dy(p, q) / 2
+    );
     if cases(lookup(arcs, f, candidate), InFace(), true, _, false)
     {
         Found(candidate)
@@ -770,7 +797,8 @@ fn common(a: Rings, b: Rings, i: Int, j: Int) -> Bool
         }
         else
         {
-            shared(Rings_get(a, i), Rings_get(b, j), 0) || common(a, b, i, j + 1)
+            shared(Rings_get(a, i), Rings_get(b, j), 0)
+                || common(a, b, i, j + 1)
         }
     }
 }
@@ -909,7 +937,8 @@ fn simplify(m: Mesh, key: Int, tolerance: Int) -> Update
     }
     else
     {
-        if key <= 0 || key > Arcs_len(Mesh_arcs(m)) || tolerance < 0 || !bounded(tolerance)
+        if key <= 0 || key > Arcs_len(Mesh_arcs(m)) || tolerance < 0
+            || !bounded(tolerance)
         {
             Update(m, "invalid key or tolerance")
         }
@@ -942,7 +971,11 @@ fn difference(arcs: Arcs, a: Face, b: Face) -> Overlay
     }
     else
     {
-        checked(arcs, a, with_Face_holes(a, Rings_push(Face_holes(a), Face_shell(b))))
+        checked(
+            arcs,
+            a,
+            with_Face_holes(a, Rings_push(Face_holes(a), Face_shell(b)))
+        )
     }
 }
 
@@ -954,7 +987,12 @@ fn walk(r: Ring, start: Int, n: Int, out: Ring) -> Ring
     }
     else
     {
-        walk(r, start, n + 1, Ring_push(out, Ring_get(r,(start + n) % Ring_len(r))))
+        walk(
+            r,
+            start,
+            n + 1,
+            Ring_push(out, Ring_get(r,(start + n) % Ring_len(r)))
+        )
     }
 }
 
@@ -1035,7 +1073,10 @@ fn winding(a: Arc, i: Int, k: Int) -> Int
 
 fn reversed(arcs: Arcs, a: Face, b: Face) -> Bool
 {
-    opposite(winding(points(arcs, Face_shell(a)), 1, 0), winding(points(arcs, Face_shell(b)), 1, 0))
+    opposite(
+        winding(points(arcs, Face_shell(a)), 1, 0),
+        winding(points(arcs, Face_shell(b)), 1, 0)
+    )
 }
 // Dissolve a single opposite seam between adjacent parts of a planar
 // subdivision. The left operand supplies the resulting feature and part ID.

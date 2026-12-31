@@ -1,0 +1,215 @@
+module AtlasLayers
+
+export
+    Entry,
+    Kind,
+    Catalog,
+    empty,
+    inject,
+    remove,
+    select,
+    step,
+    toggle,
+    enabled,
+    current,
+    size,
+    at,
+    contains,
+    visibility,
+    indexOf
+
+enum Kind
+{
+    Relief,
+    Contours,
+    Topology,
+    Borders,
+    Regions,
+    Places,
+    Sites,
+    Roads,
+    LocalRoads,
+    Overlay
+}
+
+struct Entry
+{
+    id: Text,
+    label: Text,
+    kind: Kind,
+    visible: Bool
+}
+
+type Entries = Vec<Entry>
+type Indices = Map<Text,
+    Int>
+type Visibility = Map<Text,
+    Bool>
+
+struct Catalog
+{
+    entries: Entries,
+    indices: Indices,
+    flags: Visibility,
+    cursor: Int
+}
+
+fn empty() -> Catalog
+{
+    Catalog(Entries_empty(), Indices_empty(), Visibility_empty(), 0)
+}
+
+fn size(s: Catalog) -> Int
+{
+    Entries_len(Catalog_entries(s))
+}
+
+fn contains(s: Catalog, id: Text) -> Bool
+{
+    Indices_has(Catalog_indices(s), id)
+}
+
+fn indexOf(s: Catalog, id: Text) -> Int
+{
+    if contains(s, id)
+    {
+        Indices_get(Catalog_indices(s), id)
+    }
+    else
+    {
+        -1
+    }
+}
+
+fn enabled(s: Catalog, id: Text) -> Bool
+{
+    contains(s, id) && Visibility_get(Catalog_flags(s), id)
+}
+
+fn at(s: Catalog, i: Int) -> Entry
+    requires
+    {
+        i >= 0 && i < size(s)
+    }
+{
+    let e = Entries_get(Catalog_entries(s), i);
+    with_Entry_visible(e, enabled(s, Entry_id(e)))
+}
+
+fn current(s: Catalog) -> Text
+{
+    if size(s) == 0
+    {
+        ""
+    }
+    else
+    {
+        Entry_id(at(s, Catalog_cursor(s)))
+    }
+}
+
+fn inject(s: Catalog, e: Entry) -> Catalog
+{
+    let id = Entry_id(e);
+    if id == "" || contains(s, id)
+    {
+        s
+    }
+    else
+    {
+        Catalog(
+            Entries_push(Catalog_entries(s), e),
+            Indices_put(Catalog_indices(s), id, size(s)),
+            Visibility_put(Catalog_flags(s), id, Entry_visible(e)),
+            Catalog_cursor(s)
+        )
+    }
+}
+
+fn visibility(s: Catalog, id: Text, value: Bool) -> Catalog
+{
+    if contains(s, id) && value != enabled(s, id)
+    {
+        with_Catalog_flags(s, Visibility_put(Catalog_flags(s), id, value))
+    }
+    else
+    {
+        s
+    }
+}
+
+fn toggle(s: Catalog, id: Text) -> Catalog
+{
+    visibility(s, id, !enabled(s, id))
+}
+
+fn select(s: Catalog, id: Text) -> Catalog
+{
+    if contains(s, id)
+    {
+        with_Catalog_cursor(s, indexOf(s, id))
+    }
+    else
+    {
+        s
+    }
+}
+
+fn step(s: Catalog, delta: Int) -> Catalog
+{
+    let n = size(s);
+    if n == 0
+    {
+        s
+    }
+    else
+    {
+        with_Catalog_cursor(s,(Catalog_cursor(s) + n + delta % n) % n)
+    }
+}
+
+fn except(s: Catalog, skip: Int, i: Int, out: Catalog) -> Catalog
+{
+    if i == size(s)
+    {
+        out
+    }
+    else
+    {
+        except(
+            s,
+            skip,
+            i + 1,
+            if i == skip
+            {
+                out
+            }
+            else
+            {
+                inject(out, at(s, i))
+            }
+        )
+    }
+}
+
+fn remove(s: Catalog, id: Text) -> Catalog
+{
+    if contains(s, id)
+    {
+        select(
+            except(s, indexOf(s, id), 0, empty()),
+            if id == current(s)
+            {
+                current(step(s, 1))
+            }
+            else
+            {
+                current(s)
+            }
+        )
+    }
+    else
+    {
+        s
+    }
+}

@@ -1,97 +1,382 @@
 module AtlasInteraction
-import Browser (Float64, f, sub, div, lt, le)
-import atlas (Position, Camera, Atlas, Action, Selection, extent)
-import AtlasGeo (Pixel, Location, Projection, pan, zoomAt, unproject)
-import AtlasMap (MapModel, Places, camera, center, view, viewFrame, position, milli, number, screen, send, focus, selected, find, windowSize, projectEntry)
-import AtlasGazetteer (Entry, Entries)
-import AtlasControls (Keys, Hit, Reaction, ZoomTarget, keyDown, doubleClick, click, zoomTarget, pick, cycleZoom, centerZoom, locateZoom, landMode, roadYear, opening, flight, wheel)
-export Event, Response, Command, Offset, react, animate, delta, marker
+
+import Browser (
+    Float64,
+    f,
+    sub,
+    div,
+    lt,
+    le
+)
+import atlas (
+    Position,
+    Camera,
+    Atlas,
+    Action,
+    Selection,
+    extent
+)
+import AtlasGeo (
+    Pixel,
+    Location,
+    Projection,
+    pan,
+    zoomAt,
+    unproject
+)
+import AtlasMap (
+    MapModel,
+    Places,
+    camera,
+    center,
+    view,
+    viewFrame,
+    position,
+    milli,
+    number,
+    screen,
+    send,
+    focus,
+    selected,
+    find,
+    windowSize,
+    projectEntry
+)
+import AtlasGazetteer (
+    Entry,
+    Entries
+)
+import AtlasControls (
+    Keys,
+    Hit,
+    Reaction,
+    ZoomTarget,
+    keyDown,
+    doubleClick,
+    click,
+    zoomTarget,
+    pick,
+    cycleZoom,
+    centerZoom,
+    locateZoom,
+    landMode,
+    roadYear,
+    opening,
+    flight,
+    wheel
+)
+
+export
+    Event,
+    Response,
+    Command,
+    Offset,
+    react,
+    animate,
+    delta,
+    marker
 
 // Event coordinates are CSS pixels. Fly gives a target and duration in
 // milliseconds. On each frame pass the original model and elapsed time to
 // animate. Cancel the old animation on a new pan or zoom.
-enum Event { Key(state: Keys, code: Text), Tap(at: Pixel, detail: Int, dragged: Bool, id: Text, via: Bool, way: Selection, area: Text), Twice(at: Pixel, id: Text), Wheel(at: Pixel, deltaMilli: Int, mode: Int, control: Bool), Scroll(at: Pixel, amount: Int), Gesture(at: Pixel, dx: Float64, dy: Float64, pinch: Float64), Choose(id: Text), SelectWay(route: Selection), ActionEvent(value: Action), Mode(world: Bool), RoadDate, Locate, CenterPlace, Resize(width: Int, height: Int) }
-enum Command { Redraw, Fly(target: Camera, duration: Int), Dom(reaction: Reaction) }
-struct Response { model: MapModel, command: Command }
-struct Offset { located: Bool, dx: Int, dy: Int }
+enum Event
+{
+    Key(state: Keys, code: Text),
+    Tap(
+        at: Pixel,
+        detail: Int,
+        dragged: Bool,
+        id: Text,
+        via: Bool,
+        way: Selection,
+        area: Text
+    ),
+    Twice(at: Pixel, id: Text),
+    Wheel(at: Pixel, deltaMilli: Int, mode: Int, control: Bool),
+    Scroll(at: Pixel, amount: Int),
+    Gesture(at: Pixel, dx: Float64, dy: Float64, pinch: Float64),
+    Choose(id: Text),
+    SelectWay(route: Selection),
+    ActionEvent(value: Action),
+    Mode(world: Bool),
+    RoadDate,
+    Locate,
+    CenterPlace,
+    Resize(width: Int, height: Int)
+}
 
-fn redraw(m: MapModel) -> Response { Response(m,Redraw()) }
-fn fly(m: MapModel,to: Camera) -> Response { Response(m,Fly(to,650)) }
-fn animate(start: MapModel,target: Camera,elapsed: Int,duration: Int) -> MapModel {
-    send(start,Move(flight(Atlas_camera(MapModel_state(start)),target,elapsed,duration)))
+enum Command
+{
+    Redraw,
+    Fly(target: Camera, duration: Int),
+    Dom(reaction: Reaction)
 }
-fn marker(m: MapModel) -> Projection {
+
+struct Response
+{
+    model: MapModel,
+    command: Command
+}
+
+struct Offset
+{
+    located: Bool,
+    dx: Int,
+    dy: Int
+}
+
+fn redraw(m: MapModel) -> Response
+{
+    Response(m, Redraw())
+}
+
+fn fly(m: MapModel, to: Camera) -> Response
+{
+    Response(m, Fly(to, 650))
+}
+
+fn animate(start: MapModel, target: Camera, elapsed: Int, duration: Int) ->
+    MapModel
+{
+    send(
+        start,
+        Move(
+            flight(
+                Atlas_camera(MapModel_state(start)),
+                target,
+                elapsed,
+                duration
+            )
+        )
+    )
+}
+
+fn marker(m: MapModel) -> Projection
+{
     let i = selected(m);
-    if i < 0 { Hidden() } else { projectEntry(viewFrame(m),Entries_get(Places_entries(MapModel_places(m)),i)) }
+    if i < 0
+    {
+        Hidden()
+    }
+    else
+    {
+        projectEntry(
+            viewFrame(m),
+            Entries_get(Places_entries(MapModel_places(m)), i)
+        )
+    }
 }
-fn offset(p: Pixel,at: Pixel) -> Offset {
-    Offset(true,milli(sub(Pixel_x(p),Pixel_x(at))),milli(sub(Pixel_y(p),Pixel_y(at))))
+
+fn offset(p: Pixel, at: Pixel) -> Offset
+{
+    Offset(
+        true,
+        milli(sub(Pixel_x(p), Pixel_x(at))),
+        milli(sub(Pixel_y(p), Pixel_y(at)))
+    )
 }
-fn delta(m: MapModel,at: Pixel) -> Offset {
-    cases(marker(m),Hidden(),Offset(false,0,0),Shown(p),offset(p,at))
+
+fn delta(m: MapModel, at: Pixel) -> Offset
+{
+    cases(marker(m), Hidden(), Offset(false, 0, 0), Shown(p), offset(p, at))
 }
-fn zoom(m: MapModel,at: Pixel,amount: Int) -> Response {
-    let d = delta(m,at);
-    let reaction = zoomTarget(MapModel_state(m),amount,Offset_located(d),Offset_dx(d),Offset_dy(d));
-    cases(reaction,Apply(a),redraw(send(m,a)),Zoom(z),redraw(send(m,Move(camera(zoomAt(view(m),screen(m),at,number(z)))))),_,redraw(m))
+
+fn zoom(m: MapModel, at: Pixel, amount: Int) -> Response
+{
+    let d = delta(m, at);
+    let reaction = zoomTarget(
+        MapModel_state(m),
+        amount,
+        Offset_located(d),
+        Offset_dx(d),
+        Offset_dy(d)
+    );
+    cases(
+        reaction,
+        Apply(a), redraw(send(m, a)),
+        Zoom(z), redraw(
+            send(m, Move(camera(zoomAt(view(m), screen(m), at, number(z)))))
+        ),
+        _, redraw(m)
+    )
 }
-fn gesture(m: MapModel,at: Pixel,dx: Float64,dy: Float64,pinch: Float64) -> Response {
-    let moved = pan(view(m),screen(m),dx,dy);
-    let next = if lt(f(0),pinch) || lt(pinch,f(0)) { zoomAt(moved,screen(m),at,pinch) } else { moved };
-    redraw(send(m,Move(camera(next))))
+
+fn gesture(m: MapModel, at: Pixel, dx: Float64, dy: Float64, pinch: Float64) ->
+    Response
+{
+    let moved = pan(view(m), screen(m), dx, dy);
+    let next = if lt(f(0), pinch) || lt(pinch, f(0))
+    {
+        zoomAt(moved, screen(m), at, pinch)
+    }
+    else
+    {
+        moved
+    };
+    redraw(send(m, Move(camera(next))))
 }
-fn choose(m: MapModel,id: Text,i: Int,search: Bool) -> Response {
-    let e = Entries_get(Places_entries(MapModel_places(m)),i);
-    let now = send(m,Inspect(id));
-    let y = cases(projectEntry(viewFrame(m),e),Shown(p),milli(Pixel_y(p)),_,0);
-    let goal = pick(MapModel_state(m),Entry_tier(e),search,y,MapModel_height(m));
-    cases(goal,Stay(),redraw(now),FlyTo(z),fly(now,focus(now,i,z)))
+
+fn choose(m: MapModel, id: Text, i: Int, search: Bool) -> Response
+{
+    let e = Entries_get(Places_entries(MapModel_places(m)), i);
+    let now = send(m, Inspect(id));
+    let y = cases(
+        projectEntry(viewFrame(m), e),
+        Shown(p), milli(Pixel_y(p)),
+        _, 0
+    );
+    let goal = pick(
+        MapModel_state(m),
+        Entry_tier(e),
+        search,
+        y,
+        MapModel_height(m)
+    );
+    cases(goal, Stay(), redraw(now), FlyTo(z), fly(now, focus(now, i, z)))
 }
-fn inspect(m: MapModel,id: Text,search: Bool) -> Response {
-    let i = find(m,id);
-    if i < 0 { redraw(m) } else { choose(m,id,i,search) }
+
+fn inspect(m: MapModel, id: Text, search: Bool) -> Response
+{
+    let i = find(m, id);
+    if i < 0
+    {
+        redraw(m)
+    }
+    else
+    {
+        choose(m, id, i, search)
+    }
 }
-fn actionResult(m: MapModel,a: Action) -> Response {
+
+fn actionResult(m: MapModel, a: Action) -> Response
+{
     let i = selected(m);
-    cases(a,Cycle(_),if i < 0 { redraw(m) } else { fly(m,focus(m,i,cycleZoom(MapModel_state(m)))) },_,redraw(m))
+    cases(
+        a,
+        Cycle(_), if i < 0
+        {
+            redraw(m)
+        }
+        else
+        {
+            fly(m, focus(m, i, cycleZoom(MapModel_state(m))))
+        },
+        _, redraw(m)
+    )
 }
-fn apply(m: MapModel,r: Reaction,at: Pixel) -> Response {
-    cases(r,Apply(a),actionResult(send(m,a),a),Pick(id),inspect(m,id,false),
-        Zoom(z),zoom(m,at,z),Pan(x,y),gesture(m,at,div(f(x),f(1000)),div(f(y),f(1000)),f(0)),
-        Ignore(),redraw(m),_,Response(m,Dom(r)))
+
+fn apply(m: MapModel, r: Reaction, at: Pixel) -> Response
+{
+    cases(
+        r,
+        Apply(a), actionResult(send(m, a), a),
+        Pick(id), inspect(m, id, false),
+        Zoom(z), zoom(m, at, z),
+        Pan(x, y), gesture(m, at, div(f(x), f(1000)), div(f(y), f(1000)), f(0)),
+        Ignore(), redraw(m),
+        _, Response(m, Dom(r))
+    )
 }
-fn tap(m: MapModel,at: Pixel,detail: Int,dragged: Bool,id: Text,via: Bool,way: Selection,area: Text) -> Response {
-    let where = unproject(viewFrame(m),at);
-    let point = cases(where,Located(p),position(p),_,Position(0,0));
-    let hit = Hit(dragged,detail,cases(where,Located(_),true,_,false),point,id,via,way,area);
-    apply(m,click(MapModel_state(m),hit),at)
+
+fn tap(
+    m: MapModel,
+    at: Pixel,
+    detail: Int,
+    dragged: Bool,
+    id: Text,
+    via: Bool,
+    way: Selection,
+    area: Text
+) -> Response
+{
+    let where = unproject(viewFrame(m), at);
+    let point = cases(where, Located(p), position(p), _, Position(0, 0));
+    let hit = Hit(
+        dragged,
+        detail,
+        cases(where, Located(_), true, _, false),
+        point,
+        id,
+        via,
+        way,
+        area
+    );
+    apply(m, click(MapModel_state(m), hit), at)
 }
-fn mode(m: MapModel,world: Bool) -> Response {
-    let target = if world { extent(true) } else { opening(MapModel_width(m),MapModel_height(m)) };
-    Response(with_MapModel_state(m,landMode(MapModel_state(m),world)),Fly(target,850))
+
+fn mode(m: MapModel, world: Bool) -> Response
+{
+    let target = if world
+    {
+        extent(true)
+    }
+    else
+    {
+        opening(MapModel_width(m), MapModel_height(m))
+    };
+    Response(
+        with_MapModel_state(m, landMode(MapModel_state(m), world)),
+        Fly(target, 850)
+    )
 }
-fn locate(m: MapModel,near: Bool) -> Response {
+
+fn locate(m: MapModel, near: Bool) -> Response
+{
     let i = selected(m);
     let state = MapModel_state(m);
-    let z = if near { centerZoom(state) } else { locateZoom(state) };
-    if i >= 0 { fly(m,focus(m,i,z)) }
-    else { cases(Atlas_selected(state),Way(_),fly(m,extent(false)),_,mode(m,false)) }
+    let z = if near
+    {
+        centerZoom(state)
+    }
+    else
+    {
+        locateZoom(state)
+    };
+    if i >= 0
+    {
+        fly(m, focus(m, i, z))
+    }
+    else
+    {
+        cases(
+            Atlas_selected(state),
+            Way(_), fly(m, extent(false)),
+            _, mode(m, false)
+        )
+    }
 }
-fn react(m: MapModel,event: Event) -> Response {
+
+fn react(m: MapModel, event: Event) -> Response
+{
     let state = MapModel_state(m);
-    cases(event,
-        Key(keys,code),apply(m,keyDown(state,keys,code),center(m)),
-        Tap(at,detail,dragged,id,via,way,area),tap(m,at,detail,dragged,id,via,way,area),
-        Twice(at,id),apply(m,doubleClick(state,id),at),
-        Wheel(at,y,unit,control),zoom(m,at,wheel(y,unit,control)),
-        Scroll(at,z),zoom(m,at,z),
-        Gesture(at,x,y,pinch),gesture(m,at,x,y,pinch),
-        Choose(id),inspect(m,id,true),
-        SelectWay(selection),cases(selection,Way(kind),fly(send(m,Trace(kind)),extent(false)),_,redraw(m)),
-        ActionEvent(a),actionResult(send(m,a),a),
-        Mode(world),mode(m,world),
-        RoadDate(),fly(with_MapModel_state(m,roadYear(state)),extent(false)),
-        Locate(),locate(m,false),
-        CenterPlace(),locate(m,true),
-        Resize(w,h),redraw(windowSize(m,w,h)))
+    cases(
+        event,
+        Key(keys, code), apply(m, keyDown(state, keys, code), center(m)),
+        Tap(at, detail, dragged, id, via, way, area), tap(
+            m,
+            at,
+            detail,
+            dragged,
+            id,
+            via,
+            way,
+            area
+        ),
+        Twice(at, id), apply(m, doubleClick(state, id), at),
+        Wheel(at, y, unit, control), zoom(m, at, wheel(y, unit, control)),
+        Scroll(at, z), zoom(m, at, z),
+        Gesture(at, x, y, pinch), gesture(m, at, x, y, pinch),
+        Choose(id), inspect(m, id, true),
+        SelectWay(selection), cases(
+            selection,
+            Way(kind), fly(send(m, Trace(kind)), extent(false)),
+            _, redraw(m)
+        ),
+        ActionEvent(a), actionResult(send(m, a), a),
+        Mode(world), mode(m, world),
+        RoadDate(), fly(with_MapModel_state(m, roadYear(state)), extent(false)),
+        Locate(), locate(m, false),
+        CenterPlace(), locate(m, true),
+        Resize(w, h), redraw(windowSize(m, w, h))
+    )
 }

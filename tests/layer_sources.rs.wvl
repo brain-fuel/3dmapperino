@@ -1,0 +1,65 @@
+module LayerChecks
+
+import AtlasFeatures (
+    Scene,
+    Point,
+    Edges,
+    Feature,
+    Features,
+    changeDate,
+    count,
+    focus,
+    drawn,
+    items
+)
+import AtlasCatalog (
+    defaults,
+    navigate,
+    sceneCamera
+)
+import atlas (
+    Camera,
+    Position
+)
+
+export
+    checkLayers
+
+fn onTarget(s: Scene) -> Bool
+{
+    let feature = focus(s);
+    let point = Feature_center(feature);
+    let location = Camera_center(sceneCamera(s));
+    Edges_len(Feature_edges(feature)) > 0
+        && Point_latitudeMicro(point) * 1000 == Position_latitude(location)
+        && Point_longitudeMicro(point) * 1000 == Position_longitude(location)
+}
+
+fn steps(s: Scene, i: Int) -> Bool
+{
+    let next = navigate(s, "nextLayer");
+    if i == 0
+    {
+        true
+    }
+    else
+    {
+        count(next) > 0 && steps(next, i - 1)
+    }
+}
+
+fn checkLayers() -> Bool
+{
+    let base = defaults(5);
+    let now = navigate(base, "topology");
+    let both = navigate(navigate(now, "division"), "previousFeature");
+    let earlier = changeDate(both, 4);
+    let solo = navigate(both, "topology");
+    steps(base, 10) && count(now) == 3
+        && Feature_label(focus(now)) == "Judah · Israel" && onTarget(now)
+        && count(both) == 2 && onTarget(both) && drawn(both, "topology")
+        && drawn(both, "division") && !drawn(solo, "topology")
+        && drawn(solo, "division") && Scene_index(earlier) == -1
+        && Features_len(items(earlier, "topology")) == 2
+        && Features_len(items(both, "topology")) == 3
+}

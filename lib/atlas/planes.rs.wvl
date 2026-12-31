@@ -112,13 +112,20 @@ fn crop(p: Plane, x: Int, y: Int, w: Int, h: Int) -> Plane
             && y <= Plane_height(p) - h
     }
 {
-    Plane(Plane_data(p), w, h, Plane_start(p) + y * Plane_stride(p) + x, Plane_stride(p))
+    Plane(
+        Plane_data(p),
+        w,
+        h,
+        Plane_start(p) + y * Plane_stride(p) + x,
+        Plane_stride(p)
+    )
 }
 
 fn at(p: Plane, x: Int, y: Int) -> Float64
     requires
     {
-        valid(p) && x >= 0 && y >= 0 && x < Plane_width(p) && y < Plane_height(p)
+        valid(p) && x >= 0 && y >= 0 && x < Plane_width(p)
+            && y < Plane_height(p)
     }
 {
     load(p, x, y)
@@ -204,7 +211,16 @@ fn contiguous(p: Plane) -> Plane
 
 // Two centered, odd kernels. Clamp the sampling coordinates at edges.
 // Reverse the tap offsets for convolution with non-symmetric filters.
-fn taps(p: Plane, k: F64Buffer, dx: Int, dy: Int, x: Int, y: Int, a: Int, b: Int) -> Float64
+fn taps(
+    p: Plane,
+    k: F64Buffer,
+    dx: Int,
+    dy: Int,
+    x: Int,
+    y: Int,
+    a: Int,
+    b: Int
+) -> Float64
 {
     let m = (a + b) / 2;
     let offset = f64Len(k) / 2 - a;
@@ -257,7 +273,10 @@ fn gradient(p: Plane) -> Gradient
         valid(p)
     }
 {
-    Gradient(sameShape(p, difference(p, 1, 0)), sameShape(p, difference(p, 0, 1)))
+    Gradient(
+        sameShape(p, difference(p, 1, 0)),
+        sameShape(p, difference(p, 0, 1))
+    )
 }
 
 fn mix(a: Float64, b: Float64, t: Float64) -> Float64
@@ -284,7 +303,11 @@ fn resized(p: Plane, w: Int, h: Int, method: Filter, x: Int, y: Int) -> Float64
 {
     let u = center(x, Plane_width(p), w);
     let v = center(y, Plane_height(p), h);
-    cases(method, Nearest(), edge(p, roundInt(u), roundInt(v)), Bilinear(), interpolate(p, u, v))
+    cases(
+        method,
+        Nearest(), edge(p, roundInt(u), roundInt(v)),
+        Bilinear(), interpolate(p, u, v)
+    )
 }
 
 fn resample(p: Plane, w: Int, h: Int, method: Filter) -> Plane
@@ -469,7 +492,8 @@ fn stepAt(s: Scan, k: Int, out: F64Buffer, last: Bool, x: Int) -> Int
     k
 }
 
-fn sweep(s: Scan, n: Int, out: F64Buffer, last: Bool, k: Int, a: Int, b: Int) -> Int
+fn sweep(s: Scan, n: Int, out: F64Buffer, last: Bool, k: Int, a: Int, b: Int) ->
+    Int
 {
     let m = (a + b) / 2;
     if a == m
@@ -482,7 +506,8 @@ fn sweep(s: Scan, n: Int, out: F64Buffer, last: Bool, k: Int, a: Int, b: Int) ->
     }
 }
 
-fn scanLine(base: Scan, n: Int, step: Int, out: F64Buffer, last: Bool, i: Int) -> Unit
+fn scanLine(base: Scan, n: Int, step: Int, out: F64Buffer, last: Bool, i: Int)
+    -> Unit
 {
     let s = with_Scan_origin(base, i * step);
     let count = build(s, 0, 0, n);
@@ -559,7 +584,10 @@ fn shade(p: Plane, pal: Palette, out: U8Buffer, i: Int) -> Unit
     let data = Palette_table(pal);
     let w = Plane_width(p);
     let n = u8Len(data) / 4;
-    let scaled = mul(sub(load(p, i % w, i / w), Palette_low(pal)), Palette_scale(pal));
+    let scaled = mul(
+        sub(load(p, i % w, i / w), Palette_low(pal)),
+        Palette_scale(pal)
+    );
     let z = if !lt(f(0), scaled)
     {
         f(0)
@@ -590,7 +618,11 @@ fn colorize(p: Plane, low: Float64, high: Float64, table: U8Buffer) -> U8Buffer
         valid(p) && lt(low, high) && u8Len(table) >= 4 && u8Len(table) % 4 == 0
     }
 {
-    let colors = Palette(table, low, div(f(u8Len(table) / 4 - 1), sub(high, low)));
+    let colors = Palette(
+        table,
+        low,
+        div(f(u8Len(table) / 4 - 1), sub(high, low))
+    );
     let n = Plane_width(p) * Plane_height(p);
     let out = u8New(4 * n);
     let done = walk(shade(p, colors, out), 0, n);

@@ -68,8 +68,9 @@ fn valid(m: F64Buffer, c: F64Buffer, i: Int) -> Bool
 {
     let start = 16 * i;
     let color = 3 * i;
-    lt(f(0), f64Get(m, start)) && lt(f(0), f64Get(m, start + 5)) && lt(f(0), f64Get(m, start + 10))
-        && near(f64Get(m, start + 15), f(1)) && rgb(f64Get(c, color)) && rgb(f64Get(c, color + 1))
+    lt(f(0), f64Get(m, start)) && lt(f(0), f64Get(m, start + 5))
+        && lt(f(0), f64Get(m, start + 10)) && near(f64Get(m, start + 15), f(1))
+        && rgb(f64Get(c, color)) && rgb(f64Get(c, color + 1))
         && rgb(f64Get(c, color + 2))
 }
 
@@ -90,13 +91,14 @@ fn group(b: Batch, expected: Int) -> Bool
 {
     let m = Batch_matrices(b);
     let c = Batch_rgb(b);
-    Batch_count(b) == expected && f64Len(m) == expected * 16 && f64Len(c) == expected * 3
-        && range(m, c, 0, expected)
+    Batch_count(b) == expected && f64Len(m) == expected * 16
+        && f64Len(c) == expected * 3 && range(m, c, 0, expected)
 }
 
 fn house(p: Part) -> Bool
 {
-    near(Part_width(p), f(60)) && near(Part_height(p), f(30)) && near(Part_depth(p), f(20))
+    near(Part_width(p), f(60)) && near(Part_height(p), f(30))
+        && near(Part_depth(p), f(20))
 }
 
 fn containsHouse(rows: Parts, lo: Int, hi: Int) -> Bool
@@ -116,24 +118,27 @@ fn temple() -> Bool
 {
     let rows = pieces(0);
     let b = batches(rows);
-    Parts_len(rows) == 814 && containsHouse(rows, 0, Parts_len(rows)) && Batches_len(b) == 4
-        && group(Batches_get(b, 0), 769) && group(Batches_get(b, 1), 18)
-        && group(Batches_get(b, 2), 3) && group(Batches_get(b, 3), 24)
+    Parts_len(rows) == 814 && containsHouse(rows, 0, Parts_len(rows))
+        && Batches_len(b) == 4 && group(Batches_get(b, 0), 769)
+        && group(Batches_get(b, 1), 18) && group(Batches_get(b, 2), 3)
+        && group(Batches_get(b, 3), 24)
 }
 
 fn court() -> Bool
 {
     let rows = pieces(1);
     let b = batches(rows);
-    Parts_len(rows) == 348 && Batches_len(b) == 3 && group(Batches_get(b, 0), 204)
-        && group(Batches_get(b, 1), 143) && group(Batches_get(b, 2), 1)
+    Parts_len(rows) == 348 && Batches_len(b) == 3
+        && group(Batches_get(b, 0), 204) && group(Batches_get(b, 1), 143)
+        && group(Batches_get(b, 2), 1)
 }
 
 fn gate() -> Bool
 {
     let rows = pieces(2);
     let b = batches(rows);
-    Parts_len(rows) == 516 && Batches_len(b) == 1 && group(Batches_get(b, 0), 516)
+    Parts_len(rows) == 516 && Batches_len(b) == 1
+        && group(Batches_get(b, 0), 516)
 }
 
 fn anchor(site: Int, w: Int, h: Int) -> Bool
@@ -142,8 +147,13 @@ fn anchor(site: Int, w: Int, h: Int) -> Bool
     let p = reset(site);
     let point = Point3(f(16), f(12), f(-9));
     let before = project(p, l, point);
-    let after = project(zoomAt(p, l, f(4), Screen_x(before), Screen_y(before)), l, point);
-    near(Screen_x(before), Screen_x(after)) && near(Screen_y(before), Screen_y(after))
+    let after = project(
+        zoomAt(p, l, f(4), Screen_x(before), Screen_y(before)),
+        l,
+        point
+    );
+    near(Screen_x(before), Screen_x(after))
+        && near(Screen_y(before), Screen_y(after))
 }
 
 fn gestures() -> Bool
@@ -155,11 +165,12 @@ fn gestures() -> Bool
     let d = update(scroll(c, f(40), 0, false, f(200), f(220)), Home());
     let closed = closeSite(d);
     near(Draw_zoom(frame(b)), f(2)) && near(Draw_zoom(frame(d)), f(1))
-        && near(Point3_x(Draw_position(frame(d))), f(190)) && !alive(update(closed, Zoom(f(2))))
+        && near(Point3_x(Draw_position(frame(d))), f(190))
+        && !alive(update(closed, Zoom(f(2))))
 }
 
 fn checkScene() -> Bool
 {
-    temple() && court() && gate() && gestures() && anchor(0, 1440, 900) && anchor(1, 360, 640)
-        && anchor(2, 700, 420)
+    temple() && court() && gate() && gestures() && anchor(0, 1440, 900)
+        && anchor(1, 360, 640) && anchor(2, 700, 420)
 }

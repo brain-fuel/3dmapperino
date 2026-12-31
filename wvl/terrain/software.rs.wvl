@@ -1,101 +1,292 @@
 module TerrainCPU
-import Browser (Float64, U8Buffer, f, sub, div, mul, floorInt, lt, le, u8New, u8Get, u8Set, u8Len)
-import ReliefGrid (Grid, level)
-import AtlasGeo (Frame, Pixel, Location, Point, unproject)
-import AtlasRaster (Extent, uv)
-export Image, Images, texture, absent, raster, extent
+
+import Browser (
+    Float64,
+    U8Buffer,
+    f,
+    sub,
+    div,
+    mul,
+    floorInt,
+    lt,
+    le,
+    u8New,
+    u8Get,
+    u8Set,
+    u8Len
+)
+import ReliefGrid (
+    Grid,
+    level
+)
+import AtlasGeo (
+    Frame,
+    Pixel,
+    Location,
+    Point,
+    unproject
+)
+import AtlasRaster (
+    Extent,
+    uv
+)
+
+export
+    Image,
+    Images,
+    texture,
+    absent,
+    raster,
+    extent
 
 // An image uses RGBA rows. There are four base slots and two height maps.
 // Zero dimensions stand for an absent slot and are never sampled.
-struct Image { width: Int, height: Int, rgba: U8Buffer }
-type Images = Vec<Image>
-struct Layer { enabled: Bool, area: Extent, color: Image, altitude: Image }
-type Layers = Vec<Layer>
-struct Surface { frame: Frame, layers: Layers, width: Int, data: U8Buffer }
-
-fn texture(w: Int,h: Int,data: U8Buffer) -> Image
-    requires { w > 0 && h > 0 && u8Len(data) == 4*w*h }
+struct Image
 {
-    Image(w,h,data)
+    width: Int,
+    height: Int,
+    rgba: U8Buffer
 }
-fn absent() -> Image { Image(0,0,u8New(0)) }
-fn extent(i: Int) -> Extent requires { i >= 0 && i < 4 } {
+
+type Images = Vec<Image>
+
+struct Layer
+{
+    enabled: Bool,
+    area: Extent,
+    color: Image,
+    altitude: Image
+}
+
+type Layers = Vec<Layer>
+
+struct Surface
+{
+    frame: Frame,
+    layers: Layers,
+    width: Int,
+    data: U8Buffer
+}
+
+fn texture(w: Int, h: Int, data: U8Buffer) -> Image
+    requires
+    {
+        w > 0 && h > 0 && u8Len(data) == 4 * w * h
+    }
+{
+    Image(w, h, data)
+}
+
+fn absent() -> Image
+{
+    Image(0, 0, u8New(0))
+}
+
+fn extent(i: Int) -> Extent
+    requires
+    {
+        i >= 0 && i < 4
+    }
+{
     let g = level(i);
     let n = f(Grid_scale(g));
-    Extent(div(f(Grid_x(g)),n),div(f(Grid_y(g)),n),div(f(Grid_width(g)),n),div(f(Grid_height(g)),n))
-}
-fn layer(images: Images,i: Int,weight: Float64,contours: Bool) -> Layer {
-    let color = Images_get(images,i);
-    let height = if contours && i >= 2 { Images_get(images,i+2) } else { absent() };
-    Layer(Image_width(color) > 0 && le(div(f(1),f(2)),weight),extent(i),color,height)
+    Extent(
+        div(f(Grid_x(g)), n),
+        div(f(Grid_y(g)), n),
+        div(f(Grid_width(g)), n),
+        div(f(Grid_height(g)), n)
+    )
 }
 
-fn pixel(out: U8Buffer,i: Int,r: Int,g: Int,b: Int) -> Unit {
-    let red = u8Set(out,i*4,r);
-    let green = u8Set(out,i*4+1,g);
-    let blue = u8Set(out,i*4+2,b);
-    u8Set(out,i*4+3,255)
+fn layer(images: Images, i: Int, weight: Float64, contours: Bool) -> Layer
+{
+    let color = Images_get(images, i);
+    let height = if contours && i >= 2
+    {
+        Images_get(images, i + 2)
+    }
+    else
+    {
+        absent()
+    };
+    Layer(
+        Image_width(color) > 0 && le(div(f(1), f(2)), weight),
+        extent(i),
+        color,
+        height
+    )
 }
-fn bounded(x: Float64,n: Int) -> Int {
-    if le(x,f(0)) { 0 } else { if le(f(1),x) { n-1 } else { floorInt(mul(x,f(n))) } }
+
+fn pixel(out: U8Buffer, i: Int, r: Int, g: Int, b: Int) -> Unit
+{
+    let red = u8Set(out, i * 4, r);
+    let green = u8Set(out, i * 4 + 1, g);
+    let blue = u8Set(out, i * 4 + 2, b);
+    u8Set(out, i * 4 + 3, 255)
 }
-fn index(image: Image,u: Float64,v: Float64) -> Int {
+
+fn bounded(x: Float64, n: Int) -> Int
+{
+    if le(x, f(0))
+    {
+        0
+    }
+    else
+    {
+        if le(f(1), x)
+        {
+            n - 1
+        }
+        else
+        {
+            floorInt(mul(x, f(n)))
+        }
+    }
+}
+
+fn index(image: Image, u: Float64, v: Float64) -> Int
+{
     let width = Image_width(image);
     let height = Image_height(image);
-    4*(bounded(v,height)*width+bounded(u,width))
-}
-fn line(alt: Image,u: Float64,v: Float64) -> Bool {
-    let sample = if Image_width(alt) == 0 { 0 } else { u8Get(Image_rgba(alt),index(alt,u,v)) };
-    sample > 0 && sample%10 == 0
-}
-fn tint(data: U8Buffer,i: Int,shade: Bool) -> Int {
-    let value = u8Get(data,i);
-    if shade { (4*value+2)/5 } else { value }
-}
-fn paint(out: U8Buffer,i: Int,l: Layer,u: Float64,v: Float64) -> Unit {
-    let color = Layer_color(l);
-    let pos = index(color,u,v);
-    let shade = line(Layer_altitude(l),u,v);
-    let data = Image_rgba(color);
-    pixel(out,i,tint(data,pos,shade),tint(data,pos+1,shade),tint(data,pos+2,shade))
+    4 * (bounded(v, height) * width + bounded(u, width))
 }
 
-fn inside(x: Float64) -> Bool { le(f(0),x) && le(x,f(1)) }
-fn locate(s: Surface,i: Int,p: Pixel,k: Int,l: Layer) -> Unit {
-    let a = Layer_area(l);
-    let u = div(sub(Pixel_x(p),Extent_left(a)),Extent_width(a));
-    let v = div(sub(Pixel_y(p),Extent_top(a)),Extent_height(a));
-    if Layer_enabled(l) && (k == 0 || (inside(u) && inside(v))) {
-        paint(Surface_data(s),i,l,u,v)
-    } else { if k == 0 { pixel(Surface_data(s),i,0,0,0) }
-    else { locate(s,i,p,k-1,Layers_get(Surface_layers(s),k-1)) } }
+fn line(alt: Image, u: Float64, v: Float64) -> Bool
+{
+    let sample = if Image_width(alt) == 0
+    {
+        0
+    }
+    else
+    {
+        u8Get(Image_rgba(alt), index(alt, u, v))
+    };
+    sample > 0 && sample % 10 == 0
 }
-fn sample(s: Surface,i: Int) -> Unit {
+
+fn tint(data: U8Buffer, i: Int, shade: Bool) -> Int
+{
+    let value = u8Get(data, i);
+    if shade
+    {
+        (4 * value + 2) / 5
+    }
+    else
+    {
+        value
+    }
+}
+
+fn paint(out: U8Buffer, i: Int, l: Layer, u: Float64, v: Float64) -> Unit
+{
+    let color = Layer_color(l);
+    let pos = index(color, u, v);
+    let shade = line(Layer_altitude(l), u, v);
+    let data = Image_rgba(color);
+    pixel(
+        out,
+        i,
+        tint(data, pos, shade),
+        tint(data, pos + 1, shade),
+        tint(data, pos + 2, shade)
+    )
+}
+
+fn inside(x: Float64) -> Bool
+{
+    le(f(0), x) && le(x, f(1))
+}
+
+fn locate(s: Surface, i: Int, p: Pixel, k: Int, l: Layer) -> Unit
+{
+    let a = Layer_area(l);
+    let u = div(sub(Pixel_x(p), Extent_left(a)), Extent_width(a));
+    let v = div(sub(Pixel_y(p), Extent_top(a)), Extent_height(a));
+    if Layer_enabled(l) && (k == 0 || (inside(u) && inside(v)))
+    {
+        paint(Surface_data(s), i, l, u, v)
+    }
+    else
+    {
+        if k == 0
+        {
+            pixel(Surface_data(s), i, 0, 0, 0)
+        }
+        else
+        {
+            locate(s, i, p, k - 1, Layers_get(Surface_layers(s), k - 1))
+        }
+    }
+}
+
+fn sample(s: Surface, i: Int) -> Unit
+{
     let w = Surface_width(s);
     let layers = Surface_layers(s);
-    let point = unproject(Surface_frame(s),Pixel(f(i%w),f(i/w)));
-    cases(point,
-        Outside(), pixel(Surface_data(s),i,15,35,42),
-        Located(p), locate(s,i,uv(Layer_area(Layers_get(layers,0)),p),3,Layers_get(layers,3)))
+    let point = unproject(Surface_frame(s), Pixel(f(i % w), f(i / w)));
+    cases(
+        point,
+        Outside(), pixel(Surface_data(s), i, 15, 35, 42),
+        Located(p), locate(
+            s,
+            i,
+            uv(Layer_area(Layers_get(layers, 0)), p),
+            3,
+            Layers_get(layers, 3)
+        )
+    )
 }
-fn span(s: Surface,lo: Int,hi: Int) -> Unit {
-    let mid = (lo+hi)/2;
-    let first = if lo == mid { sample(s,lo) } else { span(s,lo,mid) };
-    if lo == mid { first } else { span(s,mid,hi) }
-}
-fn scaled(frame: Frame,w: Int,h: Int) -> Frame {
-    let ratio = div(f(w),Frame_width(frame));
-    let size = with_Frame_height(with_Frame_width(frame,f(w)),f(h));
-    with_Frame_r(size,mul(Frame_r(frame),ratio))
-}
-fn raster(frame: Frame,w: Int,h: Int,images: Images,earth: Float64,east: Float64,land: Float64,judea: Float64,contours: Bool) -> U8Buffer
-    requires { w > 0 && h > 0 && lt(f(0),Frame_width(frame)) && Images_len(images) == 6 }
+
+fn span(s: Surface, lo: Int, hi: Int) -> Unit
 {
-    let a = Layers_push(Layers_empty(),layer(images,0,earth,contours));
-    let b = Layers_push(a,layer(images,1,east,contours));
-    let c = Layers_push(b,layer(images,2,land,contours));
-    let layers = Layers_push(c,layer(images,3,judea,contours));
-    let data = u8New(w*h*4);
-    let ready = span(Surface(scaled(frame,w,h),layers,w,data),0,w*h);
+    let mid = (lo + hi) / 2;
+    let first = if lo == mid
+    {
+        sample(s, lo)
+    }
+    else
+    {
+        span(s, lo, mid)
+    };
+    if lo == mid
+    {
+        first
+    }
+    else
+    {
+        span(s, mid, hi)
+    }
+}
+
+fn scaled(frame: Frame, w: Int, h: Int) -> Frame
+{
+    let ratio = div(f(w), Frame_width(frame));
+    let size = with_Frame_height(with_Frame_width(frame, f(w)), f(h));
+    with_Frame_r(size, mul(Frame_r(frame), ratio))
+}
+
+fn raster(
+    frame: Frame,
+    w: Int,
+    h: Int,
+    images: Images,
+    earth: Float64,
+    east: Float64,
+    land: Float64,
+    judea: Float64,
+    contours: Bool
+) -> U8Buffer
+    requires
+    {
+        w > 0 && h > 0 && lt(f(0), Frame_width(frame))
+            && Images_len(images) == 6
+    }
+{
+    let a = Layers_push(Layers_empty(), layer(images, 0, earth, contours));
+    let b = Layers_push(a, layer(images, 1, east, contours));
+    let c = Layers_push(b, layer(images, 2, land, contours));
+    let layers = Layers_push(c, layer(images, 3, judea, contours));
+    let data = u8New(w * h * 4);
+    let ready = span(Surface(scaled(frame, w, h), layers, w, data), 0, w * h);
     data
 }

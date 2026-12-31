@@ -1,5 +1,8 @@
 module AtlasRegression
 
+import LayerChecks (
+    checkLayers
+)
 import Browser (
     Float64,
     f,
@@ -79,13 +82,15 @@ fn lengths(a: Lines, i: Int) -> Bool
     }
     else
     {
-        f64Len(line(Lines_get(a, i))) == text_len(Lines_get(a, i)) / 4 && lengths(a, i + 1)
+        f64Len(line(Lines_get(a, i))) == text_len(Lines_get(a, i)) / 4
+            && lengths(a, i + 1)
     }
 }
 
 fn area(a: Boundary) -> Bool
 {
-    paint(Boundary_id(a)) != "" && Lines_len(Boundary_rings(a)) > 0 && lengths(Boundary_rings(a), 0)
+    paint(Boundary_id(a)) != "" && Lines_len(Boundary_rings(a)) > 0
+        && lengths(Boundary_rings(a), 0)
 }
 
 fn shapes(a: Boundaries, i: Int) -> Bool
@@ -107,7 +112,12 @@ fn dates(i: Int) -> Bool
 
 fn via(r: Route) -> Int
 {
-    cases(road(Route_legend(r), Route_part(r)), ViaMaris(), 1, International(), 10, Regional(), 100)
+    cases(
+        road(Route_legend(r), Route_part(r)),
+        ViaMaris(), 1,
+        International(), 10,
+        Regional(), 100
+    )
 }
 
 fn count(a: Routes, i: Int) -> Int
@@ -127,13 +137,16 @@ fn data(m: MapModel) -> Bool
     let hits = query(m, "En-gedi");
     let israel = locateArea(m, Pixel(f(750), f(310)));
     let judah = locateArea(m, Pixel(f(670), f(611)));
-    Hits_len(hits) > 0 && Hits_get(hits, 0) == "engedi" && israel == "israel" && judah == "judah"
+    Hits_len(hits) > 0 && Hits_get(hits, 0) == "engedi" && israel == "israel"
+        && judah == "judah"
 }
 
 fn verify(rows: Entries) -> Text
 {
     let m = openMap(1360, 850, -853, false, rows, true);
-    if !(roundTrips() && navigation() && greatCircles() && paths() && elevation())
+    if !(
+        roundTrips() && navigation() && greatCircles() && paths() && elevation()
+    )
     {
         "Geometry failed"
     }
@@ -151,7 +164,8 @@ fn verify(rows: Entries) -> Text
             }
             else
             {
-                if Entries_len(rows) != 1082 || Entries_len(preview()) != 45 || !data(m)
+                if Entries_len(rows) != 1082 || Entries_len(preview()) != 45
+                    || !data(m)
                 {
                     "Gazetteer or area lookup failed"
                 }
@@ -169,7 +183,14 @@ fn verify(rows: Entries) -> Text
                         }
                         else
                         {
-                            "Atlas checks passed"
+                            if checkLayers()
+                            {
+                                "Atlas checks passed"
+                            }
+                            else
+                            {
+                                "Layer navigation failed"
+                            }
                         }
                     }
                 }

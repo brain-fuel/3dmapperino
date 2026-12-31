@@ -1,0 +1,175 @@
+module Bindings
+
+import AtlasPicking (
+    Hit,
+    hit,
+    selectHit,
+    toggleLayer
+)
+import AtlasFeatures (
+    Point,
+    Edge,
+    Edges,
+    Feature,
+    Features,
+    Scene,
+    blank,
+    Source,
+    attach,
+    provide,
+    changeDate
+)
+import AtlasLayers (
+    Entry,
+    Kind,
+    current,
+    enabled
+)
+import AtlasGeo (
+    frame,
+    View,
+    Size,
+    micro
+)
+import Browser (
+    f
+)
+
+export
+    Data_Scene,
+    Data_Pick,
+    bind_start,
+    bind_survey,
+    bind_invisible,
+    bind_later,
+    bind_pick,
+    bind_selectHit,
+    bind_toggleLayer,
+    bind_selection,
+    bind_visible,
+    bind_overlap,
+    bind_route,
+    bind_acrossSeam
+
+struct Data_Pick
+{
+    id: Text,
+    index: Int
+}
+
+struct Data_Scene
+{
+    value: Scene
+}
+
+fn bind_start() -> Data_Scene
+{
+    Data_Scene(blank(-853))
+}
+
+fn line(a: Point, b: Point) -> Edges
+{
+    Edges_push(Edges_empty(), Edge(a, b))
+}
+
+fn sample() -> Features
+{
+    let west = Point(-30000000, 0);
+    let east = Point(30000000, 0);
+    let back = Point(180000000, 0);
+    let south = Point(0, -30000000);
+    let pin = Feature("Pin", Point(0, 0), 2, Edges_empty());
+    let path = Feature("Survey", Point(0, 30000000), 3, line(west, east));
+    let far = Feature("Behind", back, 4, line(west, Point(150000000, 0)));
+    let zero = Feature("Point edge", back, 5, line(south, south));
+    let first = Features_push(Features_empty(), pin);
+    Features_push(Features_push(Features_push(first, path), far), zero)
+}
+
+fn bind_survey(s: Data_Scene, id: Text, shown: Bool) -> Data_Scene
+{
+    let e = Entry(id, "Survey", Topology(), shown);
+    Data_Scene(provide(Data_Scene_value(s), e, "#245577", sample()))
+}
+
+fn bind_overlap(shown: Bool) -> Data_Scene
+{
+    let base = bind_survey(bind_start(), "base", true);
+    bind_survey(base, "detail", shown)
+}
+
+fn bind_invisible(s: Data_Scene) -> Data_Scene
+{
+    let e = Entry("unpainted", "Empty ink", Topology(), true);
+    Data_Scene(provide(Data_Scene_value(s), e, "", sample()))
+}
+
+fn bind_later(s: Data_Scene) -> Data_Scene
+{
+    Data_Scene(changeDate(Data_Scene_value(s), -586))
+}
+
+fn bind_pick(s: Data_Scene, x: Int, y: Int) -> Data_Pick
+{
+    let b = frame(View(micro(0, 0), f(0)), Size(f(400), f(400)));
+    let h = hit(Data_Scene_value(s), b, x, y);
+    Data_Pick(Hit_id(h), Hit_index(h))
+}
+
+fn bind_selectHit(s: Data_Scene, h: Data_Pick) -> Data_Scene
+{
+    let choice = Hit(Data_Pick_id(h), Data_Pick_index(h));
+    Data_Scene(selectHit(Data_Scene_value(s), choice))
+}
+
+fn bind_toggleLayer(s: Data_Scene, id: Text) -> Data_Scene
+{
+    Data_Scene(toggleLayer(Data_Scene_value(s), id))
+}
+
+fn bind_selection(s: Data_Scene) -> Data_Pick
+{
+    let v = Data_Scene_value(s);
+    Data_Pick(current(Scene_catalog(v)), Scene_index(v))
+}
+
+fn bind_visible(s: Data_Scene, id: Text) -> Bool
+{
+    enabled(Scene_catalog(Data_Scene_value(s)), id)
+}
+
+fn crossing(latitude: Int) -> Edge
+{
+    Edge(Point(130000000, latitude), Point(-130000000, latitude))
+}
+
+fn routeAt(date: Int) -> Features
+{
+    let start = Feature("Start", Point(179000000, 0), 2, Edges_empty());
+    let north = Edges_push(Edges_empty(), crossing(10000000));
+    let edges = Edges_push(north, crossing(-10000000));
+    let route = Feature("Across", Point(0, 0), 2, edges);
+    if date == -853
+    {
+        Features_push(Features_push(Features_empty(), start), route)
+    }
+    else
+    {
+        Features_empty()
+    }
+}
+
+fn bind_route() -> Data_Scene
+{
+    let e = Entry("route", "Route", Roads(), false);
+    let s = Data_Scene_value(bind_survey(bind_start(), "base", true));
+    Data_Scene(attach(s, Source(e, "#223344", routeAt)))
+}
+
+fn bind_acrossSeam(s: Data_Scene, x: Int, y: Int) -> Data_Pick
+{
+    let v = View(micro(-179000000, 0), f(2));
+    let b = frame(v, Size(f(600), f(300)));
+    let h = hit(Data_Scene_value(s), b, x, y);
+    Data_Pick(Hit_id(h), Hit_index(h))
+}

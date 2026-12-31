@@ -1,0 +1,345 @@
+module AtlasFeatures
+
+import AtlasLayers (
+    Entry,
+    Catalog,
+    empty,
+    inject,
+    select,
+    step,
+    visibility,
+    at,
+    size,
+    current,
+    enabled,
+    contains
+)
+
+export
+    Point,
+    Edge,
+    Edges,
+    Feature,
+    Features,
+    Reader,
+    Source,
+    Scene,
+    blank,
+    attach,
+    provide,
+    refreshSnapshot,
+    changeDate,
+    activate,
+    cycle,
+    show,
+    advance,
+    count,
+    selected,
+    focus,
+    items,
+    color,
+    drawn
+
+struct Point
+{
+    longitudeMicro: Int,
+    latitudeMicro: Int
+}
+
+struct Edge
+{
+    start: Point,
+    finish: Point
+}
+
+type Edges = Vec<Edge>
+
+struct Feature
+{
+    label: Text,
+    center: Point,
+    zoom: Int,
+    edges: Edges
+}
+
+type Features = Vec<Feature>
+type Reader = fn(Int) -> Features
+
+struct Source
+{
+    entry: Entry,
+    color: Text,
+    supply: Reader
+}
+
+type Providers = Map<Text,
+    Source>
+type Cache = Map<Text,
+    Features>
+type Snapshots = Map<Text,
+    Bool>
+
+struct Scene
+{
+    catalog: Catalog,
+    providers: Providers,
+    date: Int,
+    cache: Cache,
+    index: Int,
+    revision: Int,
+    snapshots: Snapshots
+}
+
+fn blank(date: Int) -> Scene
+{
+    Scene(
+        empty(),
+        Providers_empty(),
+        date,
+        Cache_empty(),
+        -1,
+        0,
+        Snapshots_empty()
+    )
+}
+
+fn attach(s: Scene, src: Source) -> Scene
+{
+    let e = Source_entry(src);
+    let key = Entry_id(e);
+    let c = Scene_catalog(s);
+    if contains(c, key) || key == ""
+    {
+        s
+    }
+    else
+    {
+        load(
+            Scene(
+                inject(c, e),
+                Providers_put(Scene_providers(s), key, src),
+                Scene_date(s),
+                Scene_cache(s),
+                Scene_index(s),
+                Scene_revision(s),
+                Scene_snapshots(s)
+            ),
+            key
+        )
+    }
+}
+
+fn absent(date: Int) -> Features
+{
+    Features_empty()
+}
+
+fn provide(s: Scene, entry: Entry, color: Text, data: Features) -> Scene
+{
+    let id = Entry_id(entry);
+    let result = attach(s, Source(entry, color, absent));
+    if id == "" || contains(Scene_catalog(s), id)
+    {
+        s
+    }
+    else
+    {
+        refreshSnapshot(
+            with_Scene_snapshots(
+                result,
+                Snapshots_put(Scene_snapshots(result), id, true)
+            ),
+            id,
+            Scene_revision(s),
+            data
+        )
+    }
+}
+
+fn refreshSnapshot(s: Scene, id: Text, revision: Int, data: Features) -> Scene
+{
+    let index = if current(Scene_catalog(s)) == id
+    {
+        -1
+    }
+    else
+    {
+        Scene_index(s)
+    };
+    if revision == Scene_revision(s) && Snapshots_has(Scene_snapshots(s), id)
+    {
+        with_Scene_index(
+            with_Scene_cache(s, Cache_put(Scene_cache(s), id, data)),
+            index
+        )
+    }
+    else
+    {
+        s
+    }
+}
+
+fn items(s: Scene, key: Text) -> Features
+{
+    if Cache_has(Scene_cache(s), key)
+    {
+        Cache_get(Scene_cache(s), key)
+    }
+    else
+    {
+        Features_empty()
+    }
+}
+
+fn color(s: Scene, key: Text) -> Text
+{
+    if Providers_has(Scene_providers(s), key)
+    {
+        Source_color(Providers_get(Scene_providers(s), key))
+    }
+    else
+    {
+        ""
+    }
+}
+
+fn drawn(s: Scene, key: Text) -> Bool
+{
+    enabled(Scene_catalog(s), key) && color(s, key) != ""
+}
+
+fn load(s: Scene, key: Text) -> Scene
+{
+    let needed = drawn(s, key) || current(Scene_catalog(s)) == key;
+    if !needed || Cache_has(Scene_cache(s), key)
+        || !Providers_has(Scene_providers(s), key)
+    {
+        s
+    }
+    else
+    {
+        readInto(s, key, Source_supply(Providers_get(Scene_providers(s), key)))
+    }
+}
+
+fn readInto(s: Scene, key: Text, supply: Reader) -> Scene
+{
+    with_Scene_cache(s, Cache_put(Scene_cache(s), key, supply(Scene_date(s))))
+}
+
+fn refresh(s: Scene, i: Int) -> Scene
+{
+    if i == size(Scene_catalog(s))
+    {
+        s
+    }
+    else
+    {
+        refresh(load(s, Entry_id(at(Scene_catalog(s), i))), i + 1)
+    }
+}
+
+fn changeDate(s: Scene, date: Int) -> Scene
+{
+    if date == Scene_date(s)
+    {
+        s
+    }
+    else
+    {
+        refresh(
+            Scene(
+                Scene_catalog(s),
+                Scene_providers(s),
+                date,
+                Cache_empty(),
+                -1,
+                Scene_revision(s) + 1,
+                Scene_snapshots(s)
+            ),
+            0
+        )
+    }
+}
+
+fn activate(s: Scene, key: Text) -> Scene
+{
+    if !contains(Scene_catalog(s), key) || current(Scene_catalog(s)) == key
+    {
+        s
+    }
+    else
+    {
+        load(
+            with_Scene_index(
+                with_Scene_catalog(s, select(Scene_catalog(s), key)),
+                -1
+            ),
+            key
+        )
+    }
+}
+
+fn cycle(s: Scene, delta: Int) -> Scene
+{
+    activate(s, current(step(Scene_catalog(s), delta)))
+}
+
+fn show(s: Scene, key: Text, value: Bool) -> Scene
+{
+    let updated = with_Scene_catalog(
+        s,
+        visibility(Scene_catalog(s), key, value)
+    );
+    if value
+    {
+        load(updated, key)
+    }
+    else
+    {
+        updated
+    }
+}
+
+fn selected(s: Scene) -> Features
+{
+    items(s, current(Scene_catalog(s)))
+}
+
+fn count(s: Scene) -> Int
+{
+    Features_len(selected(s))
+}
+
+fn focus(s: Scene) -> Feature
+    requires
+    {
+        Scene_index(s) >= 0 && Scene_index(s) < count(s)
+    }
+{
+    Features_get(selected(s), Scene_index(s))
+}
+
+fn advance(s: Scene, delta: Int) -> Scene
+{
+    let n = count(s);
+    let start = if Scene_index(s) < 0 && delta < 0
+    {
+        0
+    }
+    else
+    {
+        Scene_index(s)
+    };
+    if n == 0 || delta == 0
+    {
+        s
+    }
+    else
+    {
+        with_Scene_index(
+            show(s, current(Scene_catalog(s)), true),
+            (start + n + delta % n) % n
+        )
+    }
+}

@@ -1,96 +1,420 @@
 module AtlasLayout
-import atlas (Atlas, Selection, Measure, Layers, Camera, visiblePlace, labelZoom)
-import AtlasSearch (siteOrdinal)
-export Viewport, Rect, Label, Labels, Layout, PlacesOnScreen, ProjectedPlace, Drawing, viewport, begin, reserve, canFit, centerBox, layoutPlaces, place, mobile, viaMaris, measuring, Region, region, regionCount, regionVisible, putRegion, emptyLayout, layoutWidth
+
+import atlas (
+    Atlas,
+    Selection,
+    Measure,
+    Layers,
+    Camera,
+    visiblePlace,
+    labelZoom
+)
+import AtlasSearch (
+    siteOrdinal
+)
+
+export
+    Viewport,
+    Rect,
+    Label,
+    Labels,
+    Layout,
+    PlacesOnScreen,
+    ProjectedPlace,
+    Drawing,
+    viewport,
+    begin,
+    reserve,
+    canFit,
+    centerBox,
+    layoutPlaces,
+    place,
+    mobile,
+    viaMaris,
+    measuring,
+    Region,
+    region,
+    regionCount,
+    regionVisible,
+    putRegion,
+    emptyLayout,
+    layoutWidth
 
 // Sizes are CSS pixels. Projected coordinates, offsets and rectangle edges
 // are thousandths of a CSS pixel. Zoom and angles in Position use 1e-9.
-struct Viewport { width: Int, height: Int, bottom: Int, small: Bool }
-struct Rect { left: Int, right: Int, top: Int, bottom: Int }
+struct Viewport
+{
+    width: Int,
+    height: Int,
+    bottom: Int,
+    small: Bool
+}
+
+struct Rect
+{
+    left: Int,
+    right: Int,
+    top: Int,
+    bottom: Int
+}
+
 type Boxes = Vec<Rect>
-struct Label { key: Text, name: Text, style: Text, x: Int, y: Int, angle: Int, icon: Text }
+
+struct Label
+{
+    key: Text,
+    name: Text,
+    style: Text,
+    x: Int,
+    y: Int,
+    angle: Int,
+    icon: Text
+}
+
 type Labels = Vec<Label>
 type Seen = Set<Text>
-struct Layout { frame: Viewport, labels: Labels, boxes: Boxes, seen: Seen }
-struct ProjectedPlace { key: Text, name: Text, tier: Int, x: Int, y: Int }
-type PlacesOnScreen = Vec<ProjectedPlace>
-struct Drawing { state: Atlas, places: PlacesOnScreen }
-struct Region { name: Text, latitude: Int, longitude: Int, low: Int, high: Int, style: Text, angle: Int }
 
-fn mobile(width: Int) -> Bool { width <= 720 }
-fn measuring(m: Atlas) -> Bool { cases(Atlas_measure(m),Inactive(),false,_,true) }
-fn card(m: Atlas) -> Bool { !measuring(m) && cases(Atlas_selected(m),Nothing(),false,_,true) }
-fn viewport(m: Atlas, width: Int, height: Int) -> Viewport {
+struct Layout
+{
+    frame: Viewport,
+    labels: Labels,
+    boxes: Boxes,
+    seen: Seen
+}
+
+struct ProjectedPlace
+{
+    key: Text,
+    name: Text,
+    tier: Int,
+    x: Int,
+    y: Int
+}
+
+type PlacesOnScreen = Vec<ProjectedPlace>
+
+struct Drawing
+{
+    state: Atlas,
+    places: PlacesOnScreen
+}
+
+struct Region
+{
+    name: Text,
+    latitude: Int,
+    longitude: Int,
+    low: Int,
+    high: Int,
+    style: Text,
+    angle: Int
+}
+
+fn mobile(width: Int) -> Bool
+{
+    width <= 720
+}
+
+fn measuring(m: Atlas) -> Bool
+{
+    cases(Atlas_measure(m), Inactive(), false, _, true)
+}
+
+fn card(m: Atlas) -> Bool
+{
+    !measuring(m) && cases(Atlas_selected(m), Nothing(), false, _, true)
+}
+
+fn viewport(m: Atlas, width: Int, height: Int) -> Viewport
+{
     let small = mobile(width);
-    let pad = if card(m) { if height <= 780 { 118 } else { 173 } } else { 10 };
-    let timeline = if Layers_borders(Atlas_layers(m)) && !measuring(m) { 66 } else { 0 };
-    Viewport(width,height,if small { pad+timeline } else { 0 },small)
+    let pad = if card(m)
+    {
+        if height <= 780
+        {
+            118
+        }
+        else
+        {
+            173
+        }
+    }
+    else
+    {
+        10
+    };
+    let timeline = if Layers_borders(Atlas_layers(m)) && !measuring(m)
+    {
+        66
+    }
+    else
+    {
+        0
+    };
+    Viewport(
+        width,
+        height,
+        if small
+        {
+            pad + timeline
+        }
+        else
+        {
+            0
+        },
+        small
+    )
 }
-fn zone(boxes: Boxes, left: Int, right: Int, top: Int, bottom: Int) -> Boxes {
-    Boxes_push(boxes,Rect(left*1000,right*1000,top*1000,bottom*1000))
+
+fn zone(boxes: Boxes, left: Int, right: Int, top: Int, bottom: Int) -> Boxes
+{
+    Boxes_push(
+        boxes,
+        Rect(left * 1000, right * 1000, top * 1000, bottom * 1000)
+    )
 }
-fn reservedAreas(m: Atlas, v: Viewport) -> Boxes {
+
+fn reservedAreas(m: Atlas, v: Viewport) -> Boxes
+{
     let w = Viewport_width(v);
     let h = Viewport_height(v);
-    let y = h-Viewport_bottom(v);
-    let compact = zone(zone(Boxes_empty(),0,w,y,h),w-65,w,y-218,h);
-    let wide = zone(zone(Boxes_empty(),0,w,h-93,h),w-104,w,h-410,h);
-    if Viewport_small(v) { zone(compact,w-165,w,y-31,h) }
-    else { if !Layers_borders(Atlas_layers(m)) { Boxes_empty() }
-    else { if card(m) { zone(wide,0,if w < 970 { 380 } else { 458 },h-218,h) }
-    else { wide } } }
+    let y = h - Viewport_bottom(v);
+    let compact = zone(zone(Boxes_empty(), 0, w, y, h), w - 65, w, y - 218, h);
+    let wide = zone(
+        zone(Boxes_empty(), 0, w, h - 93, h),
+        w - 104,
+        w,
+        h - 410,
+        h
+    );
+    if Viewport_small(v)
+    {
+        zone(compact, w - 165, w, y - 31, h)
+    }
+    else
+    {
+        if !Layers_borders(Atlas_layers(m))
+        {
+            Boxes_empty()
+        }
+        else
+        {
+            if card(m)
+            {
+                zone(
+                    wide,
+                    0,
+                    if w < 970
+                    {
+                        380
+                    }
+                    else
+                    {
+                        458
+                    },
+                    h - 218,
+                    h
+                )
+            }
+            else
+            {
+                wide
+            }
+        }
+    }
 }
-fn emptyLayout(v: Viewport) -> Layout { Layout(v,Labels_empty(),Boxes_empty(),Seen_empty()) }
-fn begin(m: Atlas, width: Int, height: Int) -> Layout {
-    let v = viewport(m,width,height);
-    with_Layout_boxes(emptyLayout(v),reservedAreas(m,v))
+
+fn emptyLayout(v: Viewport) -> Layout
+{
+    Layout(v, Labels_empty(), Boxes_empty(), Seen_empty())
 }
-fn centerBox(x: Int, y: Int, width: Int, height: Int) -> Rect {
-    Rect(x-width*500,x+width*500,y-height*500,y+height*500)
+
+fn begin(m: Atlas, width: Int, height: Int) -> Layout
+{
+    let v = viewport(m, width, height);
+    with_Layout_boxes(emptyLayout(v), reservedAreas(m, v))
 }
-fn intersects(a: Rect, b: Rect) -> Bool {
-    Rect_left(a) < Rect_right(b) && Rect_right(a) > Rect_left(b) &&
-    Rect_top(a) < Rect_bottom(b) && Rect_top(b) < Rect_bottom(a)
+
+fn centerBox(x: Int, y: Int, width: Int, height: Int) -> Rect
+{
+    Rect(x - width * 500, x + width * 500, y - height * 500, y + height * 500)
 }
-fn free(boxes: Boxes, i: Int, r: Rect) -> Bool {
-    if i == Boxes_len(boxes) { true }
-    else { if intersects(Boxes_get(boxes,i),r) { false } else { free(boxes,i+1,r) } }
+
+fn intersects(a: Rect, b: Rect) -> Bool
+{
+    Rect_left(a) < Rect_right(b) && Rect_right(a) > Rect_left(b)
+        && Rect_top(a) < Rect_bottom(b) && Rect_top(b) < Rect_bottom(a)
 }
-fn canFit(layout: Layout, r: Rect) -> Bool {
+
+fn free(boxes: Boxes, i: Int, r: Rect) -> Bool
+{
+    if i == Boxes_len(boxes)
+    {
+        true
+    }
+    else
+    {
+        if intersects(Boxes_get(boxes, i), r)
+        {
+            false
+        }
+        else
+        {
+            free(boxes, i + 1, r)
+        }
+    }
+}
+
+fn canFit(layout: Layout, r: Rect) -> Bool
+{
     let v = Layout_frame(layout);
-    let header = if Viewport_small(v) { 110000 } else { 76000 };
-    Rect_left(r) >= 3000 && Rect_right(r) <= Viewport_width(v)*1000-3000 &&
-        Rect_top(r) >= header && Rect_bottom(r) <= Viewport_height(v)*1000-8000 &&
-        free(Layout_boxes(layout),0,r)
+    let header = if Viewport_small(v)
+    {
+        110000
+    }
+    else
+    {
+        76000
+    };
+    Rect_left(r) >= 3000 && Rect_right(r) <= Viewport_width(v) * 1000 - 3000
+        && Rect_top(r) >= header
+        && Rect_bottom(r) <= Viewport_height(v) * 1000 - 8000
+        && free(Layout_boxes(layout), 0, r)
 }
-fn reserve(layout: Layout, box: Rect, item: Label, force: Bool) -> Layout {
+
+fn reserve(layout: Layout, box: Rect, item: Label, force: Bool) -> Layout
+{
     let key = Label_key(item);
-    if Seen_has(Layout_seen(layout),key) || (!force && !canFit(layout,box)) { layout }
-    else { Layout(Layout_frame(layout),Labels_push(Layout_labels(layout),item),
-        Boxes_push(Layout_boxes(layout),box),Seen_insert(Layout_seen(layout),key)) }
+    if Seen_has(Layout_seen(layout), key) || (!force && !canFit(layout, box))
+    {
+        layout
+    }
+    else
+    {
+        Layout(
+            Layout_frame(layout),
+            Labels_push(Layout_labels(layout), item),
+            Boxes_push(Layout_boxes(layout), box),
+            Seen_insert(Layout_seen(layout), key)
+        )
+    }
 }
-fn west(id: Text) -> Bool {
-    id == "tyre" || id == "sidon" || id == "joppa" || id == "gaza" || id == "ashkelon" ||
-    id == "ashdod" || id == "samaria-1" || id == "nazareth" || id == "hebron" ||
-    id == "bethlehem-1" || id == "capernaum" || id == "shechem"
+
+fn west(id: Text) -> Bool
+{
+    id == "tyre" || id == "sidon" || id == "joppa" || id == "gaza"
+        || id == "ashkelon" || id == "ashdod" || id == "samaria-1"
+        || id == "nazareth" || id == "hebron" || id == "bethlehem-1"
+        || id == "capernaum" || id == "shechem"
 }
-fn className(major: Bool, left: Bool, special: Bool, chosen: Bool) -> Text {
-    let a = if major { "place major" } else { "place" };
-    let b = if left { text_concat(a," west") } else { a };
-    let c = if special { text_concat(b," site") } else { b };
-    if chosen { text_concat(c," chosen") } else { c }
+
+fn className(major: Bool, left: Bool, special: Bool, chosen: Bool) -> Text
+{
+    let a = if major
+    {
+        "place major"
+    }
+    else
+    {
+        "place"
+    };
+    let b = if left
+    {
+        text_concat(a, " west")
+    }
+    else
+    {
+        a
+    };
+    let c = if special
+    {
+        text_concat(b, " site")
+    }
+    else
+    {
+        b
+    };
+    if chosen
+    {
+        text_concat(c, " chosen")
+    }
+    else
+    {
+        c
+    }
 }
-fn glyph(site: Int, special: Bool, chosen: Bool) -> Text {
-    if special { if site == 0 { "temple" } else { if site == 1 { "tent" } else { "gate" } } }
-    else { if chosen { "pin" } else { "" } }
+
+fn glyph(site: Int, special: Bool, chosen: Bool) -> Text
+{
+    if special
+    {
+        if site == 0
+        {
+            "temple"
+        }
+        else
+        {
+            if site == 1
+            {
+                "tent"
+            }
+            else
+            {
+                "gate"
+            }
+        }
+    }
+    else
+    {
+        if chosen
+        {
+            "pin"
+        }
+        else
+        {
+            ""
+        }
+    }
 }
-// JS label widths use UTF-16 code units, including both halves of a non-BMP scalar.
-fn codeUnits(s: Text, i: Int, n: Int, out: Int) -> Int {
-    if i == n { out }
-    else { codeUnits(s,i+1,n,out+if char_code(text_at(s,i)) > 65535 { 2 } else { 1 }) }
+// JS label widths use UTF-16 code units, including both halves of a non-BMP\
+| scalar.
+fn codeUnits(s: Text, i: Int, n: Int, out: Int) -> Int
+{
+    if i == n
+    {
+        out
+    }
+    else
+    {
+        codeUnits(
+            s,
+            i + 1,
+            n,
+            out + if char_code(text_at(s, i)) > 65535
+            {
+                2
+            }
+            else
+            {
+                1
+            }
+        )
+    }
 }
-fn layoutWidth(s: Text) -> Int { codeUnits(s,0,text_len(s),0) }
-fn putPlace(layout: Layout, p: ProjectedPlace, chosen: Bool, site: Int, special: Bool) -> Layout {
+
+fn layoutWidth(s: Text) -> Int
+{
+    codeUnits(s, 0, text_len(s), 0)
+}
+
+fn putPlace(
+    layout: Layout,
+    p: ProjectedPlace,
+    chosen: Bool,
+    site: Int,
+    special: Bool
+) -> Layout
+{
     let v = Layout_frame(layout);
     let small = Viewport_small(v);
     let x = ProjectedPlace_x(p);
@@ -98,87 +422,582 @@ fn putPlace(layout: Layout, p: ProjectedPlace, chosen: Bool, site: Int, special:
     let key = ProjectedPlace_key(p);
     let name = ProjectedPlace_name(p);
     let major = ProjectedPlace_tier(p) <= 1;
-    let left = (west(key) && !chosen) || (small && chosen && x > (Viewport_width(v)-175)*1000);
-    let scale = if small { 7 } else { if chosen { 13 } else { if major { 10 } else { 8 } } };
-    let len = layoutWidth(name)*scale;
-    let margin = if chosen { 25 } else { if special { 19 } else { 10 } };
-    let h = if chosen { 46 } else { if special { 38 } else { 30 } };
-    let center = x+len*(if left { -500 } else { 500 });
-    let box = centerBox(center,y,len+margin*2+9,h);
-    let style = className(major,left,special,chosen);
-    let item = Label(key,name,style,x,y,0,glyph(site,special,chosen));
-    reserve(layout,box,item,chosen)
+    let left = (west(key) && !chosen)
+        || (small && chosen && x > (Viewport_width(v) - 175) * 1000);
+    let scale = if small
+    {
+        7
+    }
+    else
+    {
+        if chosen
+        {
+            13
+        }
+        else
+        {
+            if major
+            {
+                10
+            }
+            else
+            {
+                8
+            }
+        }
+    };
+    let len = layoutWidth(name) * scale;
+    let margin = if chosen
+    {
+        25
+    }
+    else
+    {
+        if special
+        {
+            19
+        }
+        else
+        {
+            10
+        }
+    };
+    let h = if chosen
+    {
+        46
+    }
+    else
+    {
+        if special
+        {
+            38
+        }
+        else
+        {
+            30
+        }
+    };
+    let center = x + len * (
+        if left
+        {
+            -500
+        }
+        else
+        {
+            500
+        }
+    );
+    let box = centerBox(center, y, len + margin * 2 + 9, h);
+    let style = className(major, left, special, chosen);
+    let item = Label(key, name, style, x, y, 0, glyph(site, special, chosen));
+    reserve(layout, box, item, chosen)
 }
-fn place(layout: Layout, m: Atlas, p: ProjectedPlace) -> Layout {
+
+fn place(layout: Layout, m: Atlas, p: ProjectedPlace) -> Layout
+{
     let key = ProjectedPlace_key(p);
-    let chosen = cases(Atlas_selected(m),Place(id),id == key,_,false);
+    let chosen = cases(Atlas_selected(m), Place(id), id == key, _, false);
     let flags = Atlas_layers(m);
-    let site = if Layers_sites(flags) { siteOrdinal(key) } else { -1 };
+    let site = if Layers_sites(flags)
+    {
+        siteOrdinal(key)
+    }
+    else
+    {
+        -1
+    };
     let cam = Atlas_camera(m);
-    let visible = visiblePlace(flags,ProjectedPlace_tier(p),labelZoom(cam),site,chosen);
-    if !visible || Seen_has(Layout_seen(layout),key) { layout }
-    else { putPlace(layout,p,chosen,site,site >= 0 && Camera_zoom(cam) > 3900000000) }
+    let visible = visiblePlace(
+        flags,
+        ProjectedPlace_tier(p),
+        labelZoom(cam),
+        site,
+        chosen
+    );
+    if !visible || Seen_has(Layout_seen(layout), key)
+    {
+        layout
+    }
+    else
+    {
+        putPlace(
+            layout,
+            p,
+            chosen,
+            site,
+            site >= 0 && Camera_zoom(cam) > 3900000000
+        )
+    }
 }
-fn stage(layout: Layout, m: Atlas, p: ProjectedPlace, priority: Bool) -> Layout {
-    if priority && (ProjectedPlace_tier(p) > 1 || siteOrdinal(ProjectedPlace_key(p)) < 0) { layout }
-    else { place(layout,m,p) }
+
+fn stage(layout: Layout, m: Atlas, p: ProjectedPlace, priority: Bool) -> Layout
+{
+    if priority
+        && (
+        ProjectedPlace_tier(p) > 1 || siteOrdinal(ProjectedPlace_key(p)) < 0
+    )
+    {
+        layout
+    }
+    else
+    {
+        place(layout, m, p)
+    }
 }
-fn draw(layout: Layout, d: Drawing, i: Int, priority: Bool) -> Layout {
-    if i == PlacesOnScreen_len(Drawing_places(d)) { layout }
-    else { draw(stage(layout,Drawing_state(d),PlacesOnScreen_get(Drawing_places(d),i),priority),d,i+1,priority) }
+
+fn draw(layout: Layout, d: Drawing, i: Int, priority: Bool) -> Layout
+{
+    if i == PlacesOnScreen_len(Drawing_places(d))
+    {
+        layout
+    }
+    else
+    {
+        draw(
+            stage(
+                layout,
+                Drawing_state(d),
+                PlacesOnScreen_get(Drawing_places(d), i),
+                priority
+            ),
+            d,
+            i + 1,
+            priority
+        )
+    }
 }
 // Place the selection first. Pass priority=true for 3D sites before borders,
 // then use false for ordinary place names after the Via Maris label.
-fn layoutPlaces(layout: Layout, d: Drawing, priority: Bool) -> Layout {
+fn layoutPlaces(layout: Layout, d: Drawing, priority: Bool) -> Layout
+{
     let m = Drawing_state(d);
-    if priority && (!Layers_sites(Atlas_layers(m)) || Camera_zoom(Atlas_camera(m)) <= 3900000000) { layout }
-    else { draw(layout,d,0,priority) }
+    if priority
+        && (
+        !Layers_sites(Atlas_layers(m))
+            || Camera_zoom(Atlas_camera(m)) <= 3900000000
+    )
+    {
+        layout
+    }
+    else
+    {
+        draw(layout, d, 0, priority)
+    }
 }
-fn viaMaris(layout: Layout, m: Atlas, x: Int, y: Int, roads: Bool) -> Layout {
+
+fn viaMaris(layout: Layout, m: Atlas, x: Int, y: Int, roads: Bool) -> Layout
+{
     let z = Camera_zoom(Atlas_camera(m));
-    let h = if Viewport_small(Layout_frame(layout)) { 77 } else { 90 };
-    let item = Label("@via","Via Maris","region roadName",x,y,-73,"");
-    if roads && z > 5000000000 && z < 7600000000 { reserve(layout,centerBox(x,y,21,h),item,false) }
-    else { layout }
+    let h = if Viewport_small(Layout_frame(layout))
+    {
+        77
+    }
+    else
+    {
+        90
+    };
+    let item = Label("@via", "Via Maris", "region roadName", x, y, -73, "");
+    if roads && z > 5000000000 && z < 7600000000
+    {
+        reserve(layout, centerBox(x, y, 21, h), item, false)
+    }
+    else
+    {
+        layout
+    }
 }
-fn regionVisible(m: Atlas, r: Region) -> Bool {
+
+fn regionVisible(m: Atlas, r: Region) -> Bool
+{
     let layers = Atlas_layers(m);
     let z = Camera_zoom(Atlas_camera(m));
-    Layers_regions(layers) && z >= Region_low(r) && z < Region_high(r) &&
-        !(Layers_borders(layers) && Region_style(r) == "" && Region_low(r) >= 4700000000)
+    Layers_regions(layers) && z >= Region_low(r) && z < Region_high(r)
+        && !(
+        Layers_borders(layers) && Region_style(r) == ""
+            && Region_low(r) >= 4700000000
+    )
 }
-fn putRegion(layout: Layout, m: Atlas, r: Region, x: Int, y: Int) -> Layout {
-    let scale = if Viewport_small(Layout_frame(layout)) { 9 } else { if Region_style(r) == "sea" { 17 } else { 13 } };
-    let width = layoutWidth(Region_name(r))*scale;
+
+fn putRegion(layout: Layout, m: Atlas, r: Region, x: Int, y: Int) -> Layout
+{
+    let scale = if Viewport_small(Layout_frame(layout))
+    {
+        9
+    }
+    else
+    {
+        if Region_style(r) == "sea"
+        {
+            17
+        }
+        else
+        {
+            13
+        }
+    };
+    let width = layoutWidth(Region_name(r)) * scale;
     let a = Region_angle(r);
     let tilt = a > 45 || a < -45;
-    let item = Label(text_concat("@",Region_name(r)),Region_name(r),text_concat("region ",Region_style(r)),x,y,a,"");
-    let box = if tilt { centerBox(x,y,25,width) } else { centerBox(x,y,width,28) };
-    if regionVisible(m,r) { reserve(layout,box,item,false) } else { layout }
+    let item = Label(
+        text_concat("@", Region_name(r)),
+        Region_name(r),
+        text_concat("region ", Region_style(r)),
+        x,
+        y,
+        a,
+        ""
+    );
+    let box = if tilt
+    {
+        centerBox(x, y, 25, width)
+    }
+    else
+    {
+        centerBox(x, y, width, 28)
+    };
+    if regionVisible(m, r)
+    {
+        reserve(layout, box, item, false)
+    }
+    else
+    {
+        layout
+    }
 }
-fn regionCount() -> Int { 22 }
-fn region(i: Int) -> Region requires { i >= 0 && i < regionCount() } {
-    if i == 0 { Region("Mediterranean Sea",32570000000,33940000000,4800000000,6800000000,"sea",-18) } else {
-    if i == 1 { Region("Dead Sea",31480000000,35485000000,5000000000,8300000000,"water",-80) } else {
-    if i == 2 { Region("Sea of Galilee",32840000000,35940000000,5250000000,7200000000,"water",0) } else {
-    if i == 3 { Region("Jordan River",32290000000,35610000000,5350000000,8200000000,"water",-79) } else {
-    if i == 4 { Region("JUDAH",31490000000,34820000000,5000000000,7300000000,"",0) } else {
-    if i == 5 { Region("SAMARIA",32180000000,34990000000,5000000000,7300000000,"",0) } else {
-    if i == 6 { Region("GALILEE",32940000000,35260000000,5000000000,7300000000,"",0) } else {
-    if i == 7 { Region("AMMON",31850000000,36320000000,4900000000,7300000000,"",0) } else {
-    if i == 8 { Region("MOAB",31380000000,35960000000,4700000000,7300000000,"",0) } else {
-    if i == 9 { Region("GILEAD",32400000000,36070000000,4800000000,7300000000,"",0) } else {
-    if i == 10 { Region("BASHAN",33020000000,36040000000,5000000000,7300000000,"",0) } else {
-    if i == 11 { Region("NEGEV",30910000000,34800000000,5000000000,7300000000,"",0) } else {
-    if i == 12 { Region("EGYPT",27000000000,29000000000,1700000000,5000000000,"",0) } else {
-    if i == 13 { Region("ARABIA",26000000000,42000000000,1700000000,5000000000,"",0) } else {
-    if i == 14 { Region("CYPRUS",35000000000,33000000000,2700000000,5000000000,"",0) } else {
-    if i == 15 { Region("Mediterranean Sea",34000000000,26000000000,1700000000,4800000000,"sea",0) } else {
-    if i == 16 { Region("Red Sea",21000000000,38000000000,2000000000,5000000000,"water",55) } else {
-    if i == 17 { Region("ASIA MINOR",39000000000,33000000000,1900000000,4800000000,"",0) } else {
-    if i == 18 { Region("MESOPOTAMIA",34300000000,42000000000,2400000000,5000000000,"",0) } else {
-    if i == 19 { Region("AFRICA",8000000000,17000000000,0,1700000000,"",0) } else {
-    if i == 20 { Region("ASIA",43000000000,70000000000,0,1700000000,"",0) } else {
-    Region("EUROPE",51000000000,15000000000,0,1700000000,"",0)
-    }}}}}}}}}}}}}}}}}}}}}
+
+fn regionCount() -> Int
+{
+    22
+}
+
+fn region(i: Int) -> Region
+    requires
+    {
+        i >= 0 && i < regionCount()
+    }
+{
+    if i == 0
+    {
+        Region(
+            "Mediterranean Sea",
+            32570000000,
+            33940000000,
+            4800000000,
+            6800000000,
+            "sea",
+            -18
+        )
+    }
+    else
+    {
+        if i == 1
+        {
+            Region(
+                "Dead Sea",
+                31480000000,
+                35485000000,
+                5000000000,
+                8300000000,
+                "water",
+                -80
+            )
+        }
+        else
+        {
+            if i == 2
+            {
+                Region(
+                    "Sea of Galilee",
+                    32840000000,
+                    35940000000,
+                    5250000000,
+                    7200000000,
+                    "water",
+                    0
+                )
+            }
+            else
+            {
+                if i == 3
+                {
+                    Region(
+                        "Jordan River",
+                        32290000000,
+                        35610000000,
+                        5350000000,
+                        8200000000,
+                        "water",
+                        -79
+                    )
+                }
+                else
+                {
+                    if i == 4
+                    {
+                        Region(
+                            "JUDAH",
+                            31490000000,
+                            34820000000,
+                            5000000000,
+                            7300000000,
+                            "",
+                            0
+                        )
+                    }
+                    else
+                    {
+                        if i == 5
+                        {
+                            Region(
+                                "SAMARIA",
+                                32180000000,
+                                34990000000,
+                                5000000000,
+                                7300000000,
+                                "",
+                                0
+                            )
+                        }
+                        else
+                        {
+                            if i == 6
+                            {
+                                Region(
+                                    "GALILEE",
+                                    32940000000,
+                                    35260000000,
+                                    5000000000,
+                                    7300000000,
+                                    "",
+                                    0
+                                )
+                            }
+                            else
+                            {
+                                if i == 7
+                                {
+                                    Region(
+                                        "AMMON",
+                                        31850000000,
+                                        36320000000,
+                                        4900000000,
+                                        7300000000,
+                                        "",
+                                        0
+                                    )
+                                }
+                                else
+                                {
+                                    if i == 8
+                                    {
+                                        Region(
+                                            "MOAB",
+                                            31380000000,
+                                            35960000000,
+                                            4700000000,
+                                            7300000000,
+                                            "",
+                                            0
+                                        )
+                                    }
+                                    else
+                                    {
+                                        if i == 9
+                                        {
+                                            Region(
+                                                "GILEAD",
+                                                32400000000,
+                                                36070000000,
+                                                4800000000,
+                                                7300000000,
+                                                "",
+                                                0
+                                            )
+                                        }
+                                        else
+                                        {
+                                            if i == 10
+                                            {
+                                                Region(
+                                                "BASHAN",
+                                                33020000000,
+                                                36040000000,
+                                                5000000000,
+                                                7300000000,
+                                                "",
+                                                0
+                                                )
+                                            }
+                                            else
+                                            {
+                                                if i == 11
+                                                {
+                                                Region(
+                                                "NEGEV",
+                                                30910000000,
+                                                34800000000,
+                                                5000000000,
+                                                7300000000,
+                                                "",
+                                                0
+                                                )
+                                                }
+                                                else
+                                                {
+                                                if i == 12
+                                                {
+                                                Region(
+                                                "EGYPT",
+                                                27000000000,
+                                                29000000000,
+                                                1700000000,
+                                                5000000000,
+                                                "",
+                                                0
+                                                )
+                                                }
+                                                else
+                                                {
+                                                if i == 13
+                                                {
+                                                Region(
+                                                "ARABIA",
+                                                26000000000,
+                                                42000000000,
+                                                1700000000,
+                                                5000000000,
+                                                "",
+                                                0
+                                                )
+                                                }
+                                                else
+                                                {
+                                                if i == 14
+                                                {
+                                                Region(
+                                                "CYPRUS",
+                                                35000000000,
+                                                33000000000,
+                                                2700000000,
+                                                5000000000,
+                                                "",
+                                                0
+                                                )
+                                                }
+                                                else
+                                                {
+                                                if i == 15
+                                                {
+                                                Region(
+                                                "Mediterranean Sea",
+                                                34000000000,
+                                                26000000000,
+                                                1700000000,
+                                                4800000000,
+                                                "sea",
+                                                0
+                                                )
+                                                }
+                                                else
+                                                {
+                                                if i == 16
+                                                {
+                                                Region(
+                                                "Red Sea",
+                                                21000000000,
+                                                38000000000,
+                                                2000000000,
+                                                5000000000,
+                                                "water",
+                                                55
+                                                )
+                                                }
+                                                else
+                                                {
+                                                if i == 17
+                                                {
+                                                Region(
+                                                "ASIA MINOR",
+                                                39000000000,
+                                                33000000000,
+                                                1900000000,
+                                                4800000000,
+                                                "",
+                                                0
+                                                )
+                                                }
+                                                else
+                                                {
+                                                if i == 18
+                                                {
+                                                Region(
+                                                "MESOPOTAMIA",
+                                                34300000000,
+                                                42000000000,
+                                                2400000000,
+                                                5000000000,
+                                                "",
+                                                0
+                                                )
+                                                }
+                                                else
+                                                {
+                                                if i == 19
+                                                {
+                                                Region(
+                                                "AFRICA",
+                                                8000000000,
+                                                17000000000,
+                                                0,
+                                                1700000000,
+                                                "",
+                                                0
+                                                )
+                                                }
+                                                else
+                                                {
+                                                if i == 20
+                                                {
+                                                Region(
+                                                "ASIA",
+                                                43000000000,
+                                                70000000000,
+                                                0,
+                                                1700000000,
+                                                "",
+                                                0
+                                                )
+                                                }
+                                                else
+                                                {
+                                                Region(
+                                                "EUROPE",
+                                                51000000000,
+                                                15000000000,
+                                                0,
+                                                1700000000,
+                                                "",
+                                                0
+                                                )
+                                                }
+                                                }
+                                                }
+                                                }
+                                                }
+                                                }
+                                                }
+                                                }
+                                                }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
